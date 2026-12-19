@@ -1,9 +1,3 @@
-/* Runs the freshly built package the way a consumer does: imports the ESM entry points, exercises the
- * DOM-free PDF writer for real, then evaluates the standalone IIFE bundle.
- *
- * `bun build` only proves the module graph *resolves*; a module that resolves but throws at evaluation
- * time still bundles fine. `bun run build` calls this, so `npm publish` cannot ship a broken build.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,7 +12,6 @@ for(const name of ["paginate", "printPaged", "collectStyles", "PdfDocument", "Ca
     assert.equal(typeof library[name], "function", `dist/index.js does not export ${name}()`);
 }
 
-// PDF writer: pure JS, so it can be checked outside a browser.
 const pdf = new library.PdfDocument({ title: "Smoke \u2713" });
 pdf.addImagePage(
     { ...library.encodeRgbRaw(new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]), 2, 2) },

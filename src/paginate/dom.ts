@@ -1,4 +1,3 @@
-/* DOM classification helpers for the pagination engine (block vs inline, break properties, ...). */
 
 export const isElementNode = (node: Node): node is Element => node.nodeType === 1;
 export const isTextNode = (node: Node): node is Text => node.nodeType === 3;
@@ -35,7 +34,6 @@ export const isBlockDisplay = (display: string): boolean =>
     return true;
 };
 
-/** True when the element has at least one visible block-level child element. */
 export const hasBlockChildren = (element: Element): boolean =>
 {
     for(const child of Array.from(element.children))
@@ -66,7 +64,6 @@ export const estimateLineHeight = (element: Element): number =>
     }
     catch
     {
-        // detached or unstyled: use the defaults
     }
     const lineHeight = parseFloat(rawLineHeight);
     if(Number.isFinite(lineHeight) && lineHeight > 0) { return lineHeight; }
@@ -127,7 +124,6 @@ export const readPageName = (element: Element): string | null =>
     return raw.split(/\s+/)[0] || null;
 };
 
-/** Text split point: backs up to the start of the current word when possible. */
 export const adjustToWordBoundary = (text: string, offset: number): number =>
 {
     if(offset <= 0 || offset >= text.length) { return offset; }

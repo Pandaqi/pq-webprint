@@ -1,19 +1,10 @@
-/* Canvas and image-element integration for the PDF writer.
- *
- * The canvas is encoded by the browser itself: `convertToBlob("image/jpeg")` for the normal path
- * (native, fast, DCTDecode passthrough) and `getImageData` + Flate for lossless/raw. That replaces
- * jsPDF's canvas -> PNG data URL -> JS PNG decode -> JS Flate re-encode chain.
- */
 import { encodeRgbLossless, encodeRgbRaw, readJpegSize, rgbaToRgb, type EncodedImage } from "./encode";
 
 export type ImageEncodeMode = "jpeg" | "lossless" | "raw";
-
 export interface CanvasEncodeOptions
 {
     mode?: ImageEncodeMode;
-    /** JPEG quality, 0..1. Ignored for lossless and raw. */
     quality?: number;
-    /** Background used when flattening transparent pixels. White by default. */
     background?: number;
 }
 
@@ -25,7 +16,6 @@ const context2d = (canvas: CanvasLike): CanvasRenderingContext2D | OffscreenCanv
     return canvas.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 };
 
-/** Draws opaque white behind whatever is already on the canvas (transparent areas become white). */
 export const flattenCanvasOnWhite = (canvas: CanvasLike, background = "#FFFFFF"): void =>
 {
     const ctx = context2d(canvas);
@@ -61,9 +51,6 @@ export const encodeCanvasToJpeg = async (canvas: CanvasLike, quality = 0.88, bac
     const width = canvas.width;
     const height = canvas.height;
     if(!(width > 0) || !(height > 0)) { throw new Error("Cannot encode an empty canvas"); }
-
-    // JPEG has no alpha. Flattening on the source canvas keeps it zero-copy; the caller discards it
-    // right after handing it over (pq-game-material does, to release the 300 DPI bitmap).
     flattenCanvasOnWhite(canvas, background);
     const blob = await canvasToBlob(canvas, "image/jpeg", quality);
     const data = await blobToBytes(blob);
@@ -77,21 +64,16 @@ export const encodeCanvas = async (canvas: CanvasLike, options: CanvasEncodeOpti
     const width = canvas.width;
     const height = canvas.height;
     if(!(width > 0) || !(height > 0)) { throw new Error("Cannot encode an empty canvas"); }
-
     if(mode === "jpeg")
     {
         const background = options.background !== undefined ? `rgb(${options.background},${options.background},${options.background})` : "#FFFFFF";
         return encodeCanvasToJpeg(canvas, options.quality ?? 0.88, background);
     }
-
     const ctx = context2d(canvas);
     if(!ctx) { throw new Error("Canvas has no 2D context to read pixels from"); }
     const image = ctx.getImageData(0, 0, width, height);
     const background = options.background ?? 255;
-    if(mode === "raw")
-    {
-        return encodeRgbRaw(rgbaToRgb(image.data, width, height, background), width, height);
-    }
+    if(mode === "raw") { return encodeRgbRaw(rgbaToRgb(image.data, width, height, background), width, height); }
     return encodeRgbLossless(rgbaToRgb(image.data, width, height, background), width, height);
 };
 
@@ -101,6 +83,32 @@ const makeCanvas = (width: number, height: number): HTMLCanvasElement =>
     canvas.width = width;
     canvas.height = height;
     return canvas;
+};
+
+const makeCanvasWithContext = (
+    width: number,
+    height: number,
+    message: string,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } =>
+{
+    const canvas = makeCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    if(!ctx) { throw new Error(message); }
+    return { canvas, ctx };
+};
+
+const drawBitmapToCanvas = (
+    bitmap: CanvasImageSource,
+    width: number,
+    height: number,
+    message: string,
+): HTMLCanvasElement =>
+{
+    const prepared = makeCanvasWithContext(width, height, message);
+    prepared.ctx.fillStyle = "#FFFFFF";
+    prepared.ctx.fillRect(0, 0, prepared.canvas.width, prepared.canvas.height);
+    prepared.ctx.drawImage(bitmap, 0, 0);
+    return prepared.canvas;
 };
 
 const waitForImage = (image: HTMLImageElement): Promise<void> =>
@@ -113,7 +121,6 @@ const waitForImage = (image: HTMLImageElement): Promise<void> =>
     });
 };
 
-/** Turns any supported image source into a canvas ready for encoding. */
 export const sourceToCanvas = async (source: CanvasSource): Promise<CanvasLike> =>
 {
     if(typeof HTMLCanvasElement !== "undefined" && source instanceof HTMLCanvasElement) { return source; }
@@ -122,22 +129,14 @@ export const sourceToCanvas = async (source: CanvasSource): Promise<CanvasLike> 
     if(typeof HTMLImageElement !== "undefined" && source instanceof HTMLImageElement)
     {
         await waitForImage(source);
-        const canvas = makeCanvas(source.naturalWidth, source.naturalHeight);
-        const ctx = canvas.getContext("2d");
-        if(!ctx) { throw new Error("Could not create a 2D canvas for the image"); }
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(source, 0, 0);
-        return canvas;
+        return drawBitmapToCanvas(source, source.naturalWidth, source.naturalHeight, "Could not create a 2D canvas for the image");
     }
 
     if(typeof ImageData !== "undefined" && source instanceof ImageData)
     {
-        const canvas = makeCanvas(source.width, source.height);
-        const ctx = canvas.getContext("2d");
-        if(!ctx) { throw new Error("Could not create a 2D canvas for the ImageData"); }
-        ctx.putImageData(source, 0, 0);
-        return canvas;
+        const prepared = makeCanvasWithContext(source.width, source.height, "Could not create a 2D canvas for the ImageData");
+        prepared.ctx.putImageData(source, 0, 0);
+        return prepared.canvas;
     }
 
     if(typeof Blob !== "undefined" && source instanceof Blob)
@@ -145,13 +144,7 @@ export const sourceToCanvas = async (source: CanvasSource): Promise<CanvasLike> 
         const bitmap = await createImageBitmap(source);
         try
         {
-            const canvas = makeCanvas(bitmap.width, bitmap.height);
-            const ctx = canvas.getContext("2d");
-            if(!ctx) { throw new Error("Could not create a 2D canvas for the blob"); }
-            ctx.fillStyle = "#FFFFFF";
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(bitmap, 0, 0);
-            return canvas;
+            return drawBitmapToCanvas(bitmap, bitmap.width, bitmap.height, "Could not create a 2D canvas for the blob");
         }
         finally
         {
@@ -159,13 +152,6 @@ export const sourceToCanvas = async (source: CanvasSource): Promise<CanvasLike> 
         }
     }
 
-    // ImageBitmap (or a structurally compatible object in another realm)
     const bitmap = source as ImageBitmap;
-    const canvas = makeCanvas(bitmap.width, bitmap.height);
-    const ctx = canvas.getContext("2d");
-    if(!ctx) { throw new Error("Could not create a 2D canvas for the bitmap"); }
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0);
-    return canvas;
+    return drawBitmapToCanvas(bitmap, bitmap.width, bitmap.height, "Could not create a 2D canvas for the bitmap");
 };

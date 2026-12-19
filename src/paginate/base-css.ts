@@ -1,13 +1,7 @@
-/* The structure CSS every paged output gets: fixed-size page boxes, margin boxes, split resets and
- * print rules. Everything uses `.webprint-` classes so page styles cannot accidentally change it.
- *
- * Isolation is mount-aware: `markIsolationPath()` tags the output's ancestors, so CSS can hide every
- * body child that is not the output (or one of its ancestors) without hiding the mount itself. */
 import type { Isolation } from "./types";
 
 const PATH_ATTR = "data-webprint-path";
 
-/** Tags the ancestors between the output root and <body>; returns a cleanup that removes the tags. */
 export const markIsolationPath = (root: HTMLElement): (() => void) =>
 {
     const marked: Element[] = [];

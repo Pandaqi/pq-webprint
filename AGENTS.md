@@ -1,0 +1,21 @@
+# Working on pq-webprint
+
+- Run `bun run lint` after every change. It checks kebab-case names, layer imports, file/dir size limits, nesting, nested ifs/ternaries, forbidden casts, and comments.
+- Keep source, scripts and tests free of comments. Use clear names and tests instead.
+- Layer order: `src/shared` (0) → `src/pdf` and `src/paginate/css` (1) → paginate base files (2) → `src/paginate/flow` (3) → lane public entry files (4) → `src/index` and `src/global` (5). Shared code must not import up; lanes must not import each other.
+- No runtime dependencies. Do not add one without a clear need.
+- Build before typechecking or running tests that import `dist`: `bun run build`.
+- Standard checks:
+  - `bun run lint`
+  - `bun run build`
+  - `bun run typecheck`
+  - `bun run test`
+  - `bun run test:browser` (needs Chrome and a fresh build)
+  - `bun run test:planned` (expected RED until roadmap features exist)
+  - `bun run test:planned:browser` (expected RED browser layout checks)
+  - `bun run benchmark` (needs reference builds and Chrome)
+  - `bun run docs:build`
+- Do not edit `dist` by hand. Rebuild it.
+- `tests/planned/` holds RED tests for `ROADMAP.md` features. Keep them failing until the feature exists, then make them green without weakening assertions.
+- When public behavior changes, update `DOCS.md`, `ROADMAP.md`, and `docs/`. Keep Markdown short, warm and bullet-first; no marketing fluff.
+- Never push or rewrite history unless the user asks.

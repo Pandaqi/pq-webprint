@@ -1,9 +1,4 @@
-/* CSS `content` values (margin boxes) and `string-set` values (running headers).
- *
- * Supported in content: quoted strings, counter(page), counter(pages), string(name [, policy]),
- * attr(name), open-quote/close-quote. Supported in string-set: string literals, attr(name),
- * content()/content(text), functions are evaluated in order and concatenated.
- */
+import { scanParenEnd, scanQuoted } from "./scanner";
 import { splitTopLevel } from "./parser";
 
 export type StringPolicy = "first" | "start" | "last" | "first-except";
@@ -15,12 +10,18 @@ export type ContentPart =
     | { type: "attr"; name: string }
     | { type: "content"; which: string };
 
+export interface ContentElement
+{
+    getAttribute(name: string): string | null;
+    textContent?: string | null;
+}
+
 export interface ContentEnv
 {
     page: number;
     pages: number;
     strings: (name: string, policy: StringPolicy) => string;
-    element?: Element | null;
+    element?: ContentElement | null;
 }
 
 interface Token
@@ -48,6 +49,22 @@ const unescapeString = (raw: string): string =>
     return out;
 };
 
+const isIdentStart = (ch: string): boolean => /[a-zA-Z_-]/.test(ch);
+
+const scanIdentEnd = (value: string, start: number): number =>
+{
+    let i = start;
+    while(i < value.length && /[a-zA-Z0-9_-]/.test(value[i])) { i++; }
+    return i;
+};
+
+const scanBareIdentEnd = (value: string, start: number): number =>
+{
+    let i = start;
+    while(i < value.length && !/\s/.test(value[i]) && value[i] !== '"' && value[i] !== "'") { i++; }
+    return i;
+};
+
 const tokenize = (value: string): Token[] =>
 {
     const tokens: Token[] = [];
@@ -59,61 +76,31 @@ const tokenize = (value: string): Token[] =>
         if(/\s/.test(ch)) { i++; continue; }
         if(ch === '"' || ch === "'")
         {
-            const quote = ch;
-            let raw = "";
-            i++;
-            while(i < length)
-            {
-                const c = value[i];
-                if(c === "\\" && i + 1 < length) { raw += c + value[i + 1]; i += 2; continue; }
-                if(c === quote) { i++; break; }
-                raw += c;
-                i++;
-            }
+            const end = scanQuoted(value, i);
+            const raw = value.slice(i + 1, end - 1);
             tokens.push({ kind: "string", value: unescapeString(raw) });
+            i = end;
             continue;
         }
-        if(/[a-zA-Z_-]/.test(ch))
+        if(!isIdentStart(ch))
         {
-            let start = i;
-            while(i < length && /[a-zA-Z0-9_-]/.test(value[i])) { i++; }
-            const name = value.slice(start, i);
-            if(value[i] === "(")
-            {
-                let depth = 0;
-                let quote = "";
-                let j = i;
-                let argsStart = i + 1;
-                let argsEnd = length;
-                for(; j < length; j++)
-                {
-                    const c = value[j];
-                    if(quote)
-                    {
-                        if(c === "\\") { j++; continue; }
-                        if(c === quote) { quote = ""; }
-                        continue;
-                    }
-                    if(c === '"' || c === "'") { quote = c; continue; }
-                    if(c === "(") { depth++; continue; }
-                    if(c === ")")
-                    {
-                        depth--;
-                        if(depth === 0) { argsEnd = j; break; }
-                    }
-                }
-                const args = value.slice(argsStart, argsEnd).trim();
-                i = j < length ? j + 1 : length;
-                tokens.push({ kind: "function", value: name.toLowerCase(), args });
-                continue;
-            }
+            const start = i;
+            i = scanBareIdentEnd(value, i);
+            tokens.push({ kind: "ident", value: value.slice(start, i).toLowerCase() });
+            continue;
+        }
+        const start = i;
+        i = scanIdentEnd(value, i);
+        const name = value.slice(start, i);
+        if(value[i] !== "(")
+        {
             tokens.push({ kind: "ident", value: name.toLowerCase() });
             continue;
         }
-        // numbers or other punctuation: skip until a separator
-        let start = i;
-        while(i < length && !/\s/.test(value[i]) && value[i] !== '"' && value[i] !== "'") { i++; }
-        tokens.push({ kind: "ident", value: value.slice(start, i).toLowerCase() });
+        const end = scanParenEnd(value, i);
+        const args = value.slice(i + 1, end - 1).trim();
+        tokens.push({ kind: "function", value: name.toLowerCase(), args });
+        i = end;
     }
     return tokens;
 };
@@ -137,7 +124,37 @@ const parsePolicy = (raw: string | undefined): StringPolicy =>
     }
 };
 
-/** Parses a CSS `content` value into parts. `none`/`normal` produce an empty list. */
+const functionPart = (token: Token): ContentPart | null =>
+{
+    const args = splitArgs(token.args ?? "");
+    if(token.value === "counter" && args.length > 0)
+    {
+        return { type: "counter", name: cleanName(args[0]), style: args[1] ? cleanName(args[1]) : undefined };
+    }
+    if(token.value === "string" && args.length > 0)
+    {
+        return { type: "string", name: cleanName(args[0]), policy: parsePolicy(args[1]) };
+    }
+    if(token.value === "attr" && args.length > 0)
+    {
+        return { type: "attr", name: cleanName(args[0]) };
+    }
+    if(token.value === "content")
+    {
+        return { type: "content", which: args[0] ? cleanName(args[0]).toLowerCase() : "text" };
+    }
+    return null;
+};
+
+const tokenPart = (token: Token): ContentPart | null =>
+{
+    if(token.kind === "string") { return { type: "text", value: token.value }; }
+    if(token.kind === "function") { return functionPart(token); }
+    if(token.value === "open-quote") { return { type: "text", value: "\u201C" }; }
+    if(token.value === "close-quote") { return { type: "text", value: "\u201D" }; }
+    return null;
+};
+
 export const parseContent = (value: string): ContentPart[] =>
 {
     const text = value.trim();
@@ -145,34 +162,8 @@ export const parseContent = (value: string): ContentPart[] =>
     const parts: ContentPart[] = [];
     for(const token of tokenize(text))
     {
-        if(token.kind === "string")
-        {
-            parts.push({ type: "text", value: token.value });
-            continue;
-        }
-        if(token.kind === "function")
-        {
-            const args = splitArgs(token.args ?? "");
-            if(token.value === "counter" && args.length > 0)
-            {
-                parts.push({ type: "counter", name: cleanName(args[0]), style: args[1] ? cleanName(args[1]) : undefined });
-            }
-            else if(token.value === "string" && args.length > 0)
-            {
-                parts.push({ type: "string", name: cleanName(args[0]), policy: parsePolicy(args[1]) });
-            }
-            else if(token.value === "attr" && args.length > 0)
-            {
-                parts.push({ type: "attr", name: cleanName(args[0]) });
-            }
-            else if(token.value === "content")
-            {
-                parts.push({ type: "content", which: args[0] ? cleanName(args[0]).toLowerCase() : "text" });
-            }
-            continue;
-        }
-        if(token.value === "open-quote") { parts.push({ type: "text", value: "\u201C" }); continue; }
-        if(token.value === "close-quote") { parts.push({ type: "text", value: "\u201D" }); continue; }
+        const part = tokenPart(token);
+        if(part) { parts.push(part); }
     }
     return parts;
 };
@@ -223,6 +214,13 @@ export const formatCounter = (value: number, style?: string): string =>
     }
 };
 
+const evaluateCounter = (part: ContentPart & { type: "counter" }, env: ContentEnv): string =>
+{
+    if(part.name === "page") { return formatCounter(env.page, part.style); }
+    if(part.name === "pages") { return formatCounter(env.pages, part.style); }
+    return "";
+};
+
 export const evaluateContent = (parts: ContentPart[], env: ContentEnv): string =>
 {
     let out = "";
@@ -231,10 +229,7 @@ export const evaluateContent = (parts: ContentPart[], env: ContentEnv): string =
         switch(part.type)
         {
             case "text": out += part.value; break;
-            case "counter":
-                if(part.name === "page") { out += formatCounter(env.page, part.style); }
-                else if(part.name === "pages") { out += formatCounter(env.pages, part.style); }
-                break;
+            case "counter": out += evaluateCounter(part, env); break;
             case "string": out += env.strings(part.name, part.policy); break;
             case "attr": out += env.element?.getAttribute(part.name) ?? ""; break;
             case "content": out += elementText(env.element); break;
@@ -243,7 +238,7 @@ export const evaluateContent = (parts: ContentPart[], env: ContentEnv): string =
     return out;
 };
 
-const elementText = (element: Element | null | undefined): string =>
+const elementText = (element: ContentElement | null | undefined): string =>
 {
     return (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 };
@@ -254,7 +249,40 @@ export interface StringSetAssignment
     parts: ContentPart[];
 }
 
-/** Parses `string-set: name content() [, other attr(x)]`. */
+const stringSetPart = (token: Token): ContentPart | null =>
+{
+    if(token.kind === "string") { return { type: "text", value: token.value }; }
+    if(token.kind !== "function") { return token.value !== "none" ? { type: "text", value: token.value } : null; }
+    const args = splitArgs(token.args ?? "");
+    if(token.value === "content")
+    {
+        return { type: "content", which: args[0] ? cleanName(args[0]).toLowerCase() : "text" };
+    }
+    if(token.value === "attr" && args.length > 0)
+    {
+        return { type: "attr", name: cleanName(args[0]) };
+    }
+    return null;
+};
+
+const parseStringSetEntry = (entry: string): StringSetAssignment | null =>
+{
+    const tokens = tokenize(entry.trim());
+    if(tokens.length === 0) { return null; }
+    const first = tokens[0];
+    if(first.kind !== "ident") { return null; }
+    const name = first.value;
+    if(name === "none" || name === "initial" || name === "inherit") { return null; }
+    const parts: ContentPart[] = [];
+    for(const token of tokens.slice(1))
+    {
+        const part = stringSetPart(token);
+        if(part) { parts.push(part); }
+    }
+    if(parts.length === 0) { return null; }
+    return { name, parts };
+};
+
 export const parseStringSet = (value: string): StringSetAssignment[] =>
 {
     const text = value.trim();
@@ -262,53 +290,20 @@ export const parseStringSet = (value: string): StringSetAssignment[] =>
     const out: StringSetAssignment[] = [];
     for(const entry of splitTopLevel(text, ","))
     {
-        const tokens = tokenize(entry.trim());
-        if(tokens.length === 0) { continue; }
-        const first = tokens[0];
-        if(first.kind !== "ident") { continue; }
-        const name = first.value;
-        if(name === "none" || name === "initial" || name === "inherit") { continue; }
-        const parts: ContentPart[] = [];
-        for(const token of tokens.slice(1))
-        {
-            if(token.kind === "string")
-            {
-                parts.push({ type: "text", value: token.value });
-                continue;
-            }
-            if(token.kind === "function")
-            {
-                const args = splitArgs(token.args ?? "");
-                if(token.value === "content")
-                {
-                    parts.push({ type: "content", which: args[0] ? cleanName(args[0]).toLowerCase() : "text" });
-                }
-                else if(token.value === "attr" && args.length > 0)
-                {
-                    parts.push({ type: "attr", name: cleanName(args[0]) });
-                }
-                continue;
-            }
-            if(token.kind === "ident" && token.value !== "none")
-            {
-                // bare keywords in string-set are literals
-                parts.push({ type: "text", value: token.value });
-            }
-        }
-        if(parts.length > 0) { out.push({ name, parts }); }
+        const parsed = parseStringSetEntry(entry);
+        if(parsed) { out.push(parsed); }
     }
     return out;
 };
 
-/** Evaluates a parsed string-set value against the source element. */
-export const evaluateStringSet = (parts: ContentPart[], element: Element): string =>
+export const evaluateStringSet = (parts: ContentPart[], element: ContentElement): string =>
 {
     let out = "";
     for(const part of parts)
     {
         if(part.type === "text") { out += part.value; }
-        else if(part.type === "attr") { out += element.getAttribute(part.name) ?? ""; }
-        else if(part.type === "content") { out += elementText(element); }
+        if(part.type === "attr") { out += element.getAttribute(part.name) ?? ""; }
+        if(part.type === "content") { out += elementText(element); }
     }
     return out;
 };

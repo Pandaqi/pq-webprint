@@ -213,26 +213,22 @@ describe("@page rules", () =>
         const a4 = parsePageSize("A4");
         expect(page2.width).toBeCloseTo(a4.width, 3);
         expect(page2.height).toBeCloseTo(a4.height, 3);
-        // page 2 is a left page: base 15mm + :left 25mm; right stays 15mm; top 20mm
         expect(page2.margins.left).toBeCloseTo(25 * 96 / 25.4, 3);
         expect(page2.margins.right).toBeCloseTo(15 * 96 / 25.4, 3);
         expect(page2.margins.top).toBeCloseTo(20 * 96 / 25.4, 3);
         expect(page2.marginBoxes["top-left"]).toEqual({ content: "string(title)", "font-size": "9pt" });
         expect(page2.marginBoxes["bottom-right"]).toEqual({ content: "counter(page) \" / \" counter(pages)" });
 
-        // page 1: :first overrides margin-top (more specific than bare @page) and top-left content
         const page1 = resolvePageBox(rules, { name: null, pageNumber: 1, isBlank: false });
         expect(page1.margins.top).toBeCloseTo(40 * 96 / 25.4, 3);
         expect(page1.marginBoxes["top-left"]?.content).toBe("\"Cover\"");
 
-        // named landscape page, first page of that name: wide + :first both apply
         const wide = resolvePageBox(rules, { name: "wide", pageNumber: 1, isBlank: false });
         expect(wide.width).toBeCloseTo(a4.height, 3);
         expect(wide.height).toBeCloseTo(a4.width, 3);
         expect(wide.margins.top).toBeCloseTo(10 * 96 / 25.4, 3);
         expect(wide.marginBoxes["top-left"]?.content).toBe("\"Cover\"");
 
-        // blank page overrides the top-left content; other declarations from the base rule remain
         const blank = resolvePageBox(rules, { name: null, pageNumber: 2, isBlank: true });
         expect(blank.marginBoxes["top-left"]?.content).toBe("none");
     });
@@ -280,7 +276,7 @@ describe("content and string-set", () =>
                 expect(policy).toBe("last");
                 return "Setup";
             },
-            element: { getAttribute: (name: string) => name === "data-x" ? "X" : null } as unknown as Element,
+            element: { getAttribute: (name: string) => name === "data-x" ? "X" : null },
         };
         expect(evaluateContent(parts, env)).toBe("Page 4 of xii - Setup X \u201Cq\u201D");
     });
@@ -303,7 +299,7 @@ describe("content and string-set", () =>
         const element = {
             getAttribute: (name: string) => name === "data-chapter" ? "Chapter 2" : null,
             textContent: "  Hello   World \n",
-        } as unknown as Element;
+        };
         expect(evaluateStringSet(assignments[0].parts, element)).toBe("Chapter 2");
         expect(evaluateStringSet(assignments[1].parts, element)).toBe("Hello World");
         expect(evaluateStringSet(assignments[2].parts, element)).toBe("Literal");
@@ -338,7 +334,6 @@ describe("style processing and collection helpers", () =>
     {
         const processed = processStyleSheets(sheets);
         expect(processed.injectedCss).toContain("body { color: black; }");
-        // Original print block (minus @page) for real printing, plus a scoped copy for screen preview/measurement.
         expect(processed.injectedCss).toContain("@media print {");
         expect(processed.injectedCss).toContain(".webprint-output .no-print, .webprint-output.no-print { display: none; }");
         expect(processed.injectedCss).toContain("@media screen { .only-screen { color: red; } }");

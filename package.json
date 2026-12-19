@@ -73,10 +73,15 @@
     "access": "public"
   },
   "scripts": {
+    "lint": "bun run scripts/lint.mjs",
     "build": "bun run scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "bun run scripts/require-dist.mjs",
-    "test": "bun test tests",
+    "test": "bun test tests/css.test.ts tests/css-extra.test.ts tests/pdf.test.ts tests/pdf-extra.test.ts tests/shared.test.ts",
+    "test:browser": "bun tests/browser/check.mjs",
+    "test:planned": "bun test tests/planned",
+    "test:planned:browser": "bun tests/planned/browser.mjs",
+    "benchmark": "bun run scripts/benchmark.mjs",
     "prepublishOnly": "bun run build",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",

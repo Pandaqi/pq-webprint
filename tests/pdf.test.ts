@@ -37,7 +37,6 @@ const indexOfBytes = (haystack: Uint8Array, needle: Uint8Array): number =>
     return -1;
 };
 
-/** Checks the cross-reference table offsets against the real object positions. */
 const expectValidXref = (bytes: Uint8Array): void =>
 {
     const text = latin1(bytes);
@@ -62,7 +61,6 @@ const expectValidXref = (bytes: Uint8Array): void =>
 
 const makeJpegHeader = (width: number, height: number): Uint8Array =>
 {
-    // SOI, APP0 (minimal JFIF), SOF0 with the dimensions, EOI
     const app0 = [0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00];
     const sof0 = [0xff, 0xc0, 0x00, 0x11, 0x08, (height >> 8) & 0xff, height & 0xff, (width >> 8) & 0xff, width & 0xff, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01];
     return new Uint8Array([0xff, 0xd8, ...app0, ...sof0, 0xff, 0xd9]);
@@ -139,7 +137,6 @@ describe("PDF document writer", () =>
         expect(text).toContain("/XObject << /Im0 4 0 R >>");
         const kids = /\/Kids \[([^\]]+)\]/.exec(text)![1];
         expect(kids).toBe("5 0 R 7 0 R 9 0 R");
-        // all three pages reference the single image object 4
         expect(text.match(/\/Im0 4 0 R/g)?.length).toBe(3);
         expectValidXref(doc.toBytes());
     });
@@ -175,7 +172,6 @@ describe("PDF document writer", () =>
         doc.addPage({ width: 210, height: 297, unit: "mm" }).drawImage(handle, { x: 10, y: 20, width: 50, height: 60 });
         const text = latin1(doc.toBytes());
         expect(text).toContain("/MediaBox [0 0 595.2756 841.8898]");
-        // PDF y axis points up: pageHeight - y - height
         expect(text).toContain("q 50 0 0 60 10 761.8898 cm /Im0 Do Q");
     });
 });

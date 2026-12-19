@@ -1,12 +1,72 @@
-/* High-level paginate(): collects CSS, builds the output DOM, runs the engine and returns a handle. */
-import { buildBaseCss, markIsolationPath } from "./baseCss";
+import { buildBaseCss, markIsolationPath } from "./base-css";
 import { loadStyleSheets } from "./css/collect";
 import { processStyleSheets } from "./css/process";
-import { PaginationEngine, type PageState } from "./engine";
+import { PaginationEngine, type PageState } from "./flow/pagination-engine";
 import { waitForFonts, waitForImages } from "./assets";
 import type { Isolation, PagedDocument, PaginateOptions } from "./types";
 
 const STYLE_ATTR = "data-webprint-style";
+
+const findMount = (selector: string, doc: Document): HTMLElement =>
+{
+    const found = doc.querySelector(selector);
+    if(!found) { throw new Error(`pq-webprint: mount not found: ${selector}`); }
+    return found as HTMLElement;
+};
+
+const resolveMount = (target: HTMLElement | string | undefined, doc: Document): HTMLElement =>
+{
+    if(target === undefined) { return doc.body; }
+    if(typeof target === "string") { return findMount(target, doc); }
+    return target;
+};
+
+interface MountedSource
+{
+    sourceRoot: Element;
+    restore: (() => void) | null;
+}
+
+const createRestore = (element: Element, parent: Node | null, next: ChildNode | null): (() => void) | null =>
+{
+    if(!parent) { return null; }
+    return () =>
+    {
+        if(element.parentNode === parent) { return; }
+        const reference = next && next.parentNode === parent ? next : null;
+        parent.insertBefore(element, reference);
+    };
+};
+
+const wrapSource = (doc: Document): Element =>
+{
+    const wrapper = doc.createElement("div");
+    wrapper.className = "webprint-source-wrapper";
+    return wrapper;
+};
+
+const mountSourceContent = (content: Element | DocumentFragment | string, doc: Document, stage: HTMLElement): MountedSource =>
+{
+    if(typeof content === "string")
+    {
+        const sourceRoot = wrapSource(doc);
+        sourceRoot.innerHTML = content;
+        stage.appendChild(sourceRoot);
+        return { sourceRoot, restore: null };
+    }
+    if(content.nodeType === 1)
+    {
+        const element = content as Element;
+        const parent = element.parentNode;
+        const next = element.nextSibling;
+        stage.appendChild(element);
+        return { sourceRoot: element, restore: createRestore(element, parent, next) };
+    }
+    const sourceRoot = wrapSource(doc);
+    sourceRoot.appendChild(content);
+    stage.appendChild(sourceRoot);
+    return { sourceRoot, restore: null };
+};
 
 export const paginate = async (options: PaginateOptions): Promise<PagedDocument> =>
 {
@@ -18,79 +78,21 @@ export const paginate = async (options: PaginateOptions): Promise<PagedDocument>
     const isolate: Isolation = options.isolate ?? "print";
     const sheets = await loadStyleSheets(options.css, doc);
     const processed = processStyleSheets(sheets);
-
-    let mount: HTMLElement;
-    if(!options.mount)
-    {
-        mount = doc.body;
-    }
-    else if(typeof options.mount === "string")
-    {
-        const found = doc.querySelector(options.mount);
-        if(!found) { throw new Error(`pq-webprint: mount not found: ${options.mount}`); }
-        mount = found as HTMLElement;
-    }
-    else
-    {
-        mount = options.mount;
-    }
+    const mount = resolveMount(options.mount, doc);
 
     const root = doc.createElement("div");
     root.className = "webprint-output" + (options.className ? ` ${options.className}` : "");
     root.setAttribute("data-webprint", "output");
-    // Print rules scoped to the output match body classes through the root's mirrored class list
-    // (for example a theme's `body.display-mode-dark` custom properties).
-    if(doc.body)
-    {
-        for(const bodyClass of Array.from(doc.body.classList))
-        {
-            if(!root.classList.contains(bodyClass)) { root.classList.add(bodyClass); }
-        }
-    }
+    for(const bodyClass of Array.from(doc.body?.classList ?? [])) { root.classList.add(bodyClass); }
 
     const stage = doc.createElement("div");
     stage.className = "webprint-source-stage";
     root.appendChild(stage);
     mount.appendChild(root);
     const unmarkPath = isolate === "none" ? null : markIsolationPath(root);
-
-    let sourceRoot: Element;
-    let restore: (() => void) | null = null;
-    const content = options.content;
-
-    if(typeof content === "string")
-    {
-        sourceRoot = doc.createElement("div");
-        sourceRoot.className = "webprint-source-wrapper";
-        sourceRoot.innerHTML = content;
-        stage.appendChild(sourceRoot);
-    }
-    else if(content.nodeType === 1)
-    {
-        const element = content as Element;
-        const parent = element.parentNode;
-        const next = element.nextSibling;
-        stage.appendChild(element);
-        sourceRoot = element;
-        if(parent)
-        {
-            restore = () =>
-            {
-                if(element.parentNode !== parent)
-                {
-                    const reference = next && next.parentNode === parent ? next : null;
-                    parent.insertBefore(element, reference);
-                }
-            };
-        }
-    }
-    else
-    {
-        sourceRoot = doc.createElement("div");
-        sourceRoot.className = "webprint-source-wrapper";
-        sourceRoot.appendChild(content);
-        stage.appendChild(sourceRoot);
-    }
+    const mounted = mountSourceContent(options.content, doc, stage);
+    const sourceRoot = mounted.sourceRoot;
+    const restore = mounted.restore;
 
     const baseStyle = doc.createElement("style");
     baseStyle.setAttribute(STYLE_ATTR, "engine");
@@ -133,7 +135,6 @@ export const paginate = async (options: PaginateOptions): Promise<PagedDocument>
     geometryStyle.textContent = engine.geometryCss();
     doc.head.appendChild(geometryStyle);
 
-    // A live source element stays hidden in the stage until destroy() puts it back.
     if(!restore) { stage.remove(); }
 
     const pageElements = pages.map((page) => page.element);

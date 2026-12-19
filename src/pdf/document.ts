@@ -1,24 +1,9 @@
-/* The PDF object model and serializer.
- *
- * Scope is deliberately small: pages that hold images, which is everything pq-game-material needs
- * (full-page canvas renders). A PDF is a header, numbered objects, a cross-reference table and a
- * trailer; writing that directly is a few kilobytes instead of the ~350 KB jsPDF bundle, and skips
- * every feature we never use (fonts, text, vector paths, AcroForm, HTML).
- */
 import { concatBytes, encodeAscii, formatNumber, pdfTextString } from "./bytes";
+import { toPoints, type LengthUnit } from "../shared/units";
 import type { EncodedImage, EncodedImageFormat } from "./encode";
 
-export type PdfUnit = "pt" | "in" | "mm" | "px";
-
-export const UNIT_TO_POINTS: Record<PdfUnit, number> =
-{
-    pt: 1,
-    in: 72,
-    mm: 72 / 25.4,
-    px: 72 / 96,
-};
-
-export const toPoints = (value: number, unit: PdfUnit = "pt"): number => value * UNIT_TO_POINTS[unit];
+export type PdfUnit = LengthUnit;
+export { UNIT_TO_POINTS, toPoints } from "../shared/units";
 
 export interface PdfMetadata
 {
@@ -32,7 +17,6 @@ export interface PdfMetadata
 
 export interface PdfImageInput extends EncodedImage
 {
-    /** Optional identity: adding the same key twice reuses the first image object. */
     key?: string;
     colorSpace?: "DeviceRGB" | "DeviceGray";
 }
@@ -58,15 +42,18 @@ export interface PdfPageOptions
 
 export interface PdfImagePlacement
 {
-    /** Distance from the left edge, in PDF points. Default 0. */
     x?: number;
-    /** Distance from the top edge, in PDF points. Default 0. */
     y?: number;
-    /** Default: the page width. */
     width?: number;
-    /** Default: the page height. */
     height?: number;
 }
+
+const imageFilter = (format: EncodedImageFormat): string | null =>
+{
+    if(format === "jpeg") { return "DCTDecode"; }
+    if(format === "flate") { return "FlateDecode"; }
+    return null;
+};
 
 interface PagePlacement
 {
@@ -89,7 +76,6 @@ export class PdfPage
         this.height = height;
     }
 
-    /** Places an image with its top-left corner at (x, y), in PDF points. */
     drawImage(image: PdfImageHandle, placement: PdfImagePlacement = {}): this
     {
         this.placements.push({
@@ -134,11 +120,8 @@ export class PdfDocument
 
     addImage(input: PdfImageInput): PdfImageHandle
     {
-        if(input.key)
-        {
-            const existing = this.imagesByKey.get(input.key);
-            if(existing) { return existing; }
-        }
+        const existing = input.key ? this.imagesByKey.get(input.key) : undefined;
+        if(existing) { return existing; }
         if(!(input.width > 0) || !(input.height > 0))
         {
             throw new Error(`Invalid PDF image size: ${input.width} x ${input.height}`);
@@ -158,7 +141,6 @@ export class PdfDocument
         return handle;
     }
 
-    /** Adds an image and creates a page that shows it edge to edge. */
     addImagePage(image: PdfImageInput, page: { width: number; height: number; unit?: PdfUnit }): PdfPage
     {
         const handle = this.addImage(image);
@@ -176,7 +158,6 @@ export class PdfDocument
     {
         const pages = this.pages;
 
-        // Only images that are actually placed end up in the file.
         const usedImages: PdfImageHandle[] = [];
         const usedImageSet = new Set<PdfImageHandle>();
         for(const page of pages)
@@ -189,7 +170,6 @@ export class PdfDocument
             }
         }
 
-        // Object numbers: 1 catalog, 2 pages tree, 3 info, then images, then page + content pairs.
         const imageObjectIDs = new Map<PdfImageHandle, number>();
         let nextObjectID = 4;
         for(const image of usedImages) { imageObjectIDs.set(image, nextObjectID++); }
@@ -212,20 +192,17 @@ export class PdfDocument
         const endObject = (): void => { write("endobj\n"); };
 
         write("%PDF-1.4\n");
-        pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a])); // binary marker comment
+        pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a])); 
 
-        // 1: catalog
         beginObject(1);
         write("<< /Type /Catalog /Pages 2 0 R >>\n");
         endObject();
 
-        // 2: pages tree
         beginObject(2);
         const kids = pageObjectIDs.map((id) => `${id} 0 R`).join(" ");
         write(`<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>\n`);
         endObject();
 
-        // 3: document info
         beginObject(3);
         const infoParts: string[] = [];
         const meta = this.metadata;
@@ -238,12 +215,11 @@ export class PdfDocument
         write(`<< ${infoParts.join(" ")} >>\n`);
         endObject();
 
-        // Images
         for(const image of usedImages)
         {
             const id = imageObjectIDs.get(image) as number;
             beginObject(id);
-            const filter = image.format === "jpeg" ? "DCTDecode" : image.format === "flate" ? "FlateDecode" : null;
+            const filter = imageFilter(image.format);
             let dict = `<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height}`
                 + ` /ColorSpace /${image.colorSpace} /BitsPerComponent 8`;
             if(filter) { dict += ` /Filter /${filter}`; }
@@ -256,7 +232,6 @@ export class PdfDocument
             endObject();
         }
 
-        // Pages and their content streams
         for(let i = 0; i < pages.length; i++)
         {
             const page = pages[i];
@@ -299,7 +274,6 @@ export class PdfDocument
             endObject();
         }
 
-        // Cross-reference table
         const xrefOffset = byteLength;
         write(`xref\n0 ${totalObjects + 1}\n`);
         write("0000000000 65535 f \n");

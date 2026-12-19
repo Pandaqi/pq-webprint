@@ -8,6 +8,8 @@ export default defineConfig({
     themeConfig: {
         nav: [
             { text: "Guide", link: "/guide/pagination" },
+            { text: "Architecture", link: "/architecture" },
+            { text: "Benchmarks", link: "/benchmarks" },
         ],
         sidebar: [
             {
@@ -15,6 +17,8 @@ export default defineConfig({
                 items: [
                     { text: "Pagination", link: "/guide/pagination" },
                     { text: "PDF writing", link: "/guide/pdf" },
+                    { text: "Architecture", link: "/architecture" },
+                    { text: "Benchmarks", link: "/benchmarks" },
                 ],
             },
         ],

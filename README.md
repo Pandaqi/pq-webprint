@@ -1,43 +1,56 @@
 # PQ Webprint
 
-Small, tree-shakeable tools for **printing the web**: paginate HTML for print (a focused replacement for Paged.js) and write print-ready PDFs (a tiny replacement for jsPDF for full-page canvas/image documents).
+Two small print tools in one package: paginate HTML for print, and build PDFs from canvases.
 
-Zero runtime dependencies. Plain ES modules, complete TypeScript types, and a single-file browser build.
+- Zero runtime dependencies.
+- TypeScript types included.
+- Tree-shakeable subpath imports and one standalone browser file.
+- One shared core for units, paper sizes, bytes and downloads.
 
 ## Install
 
-```
+```sh
 bun add @pandaqi/pq-webprint
 # or
 npm install @pandaqi/pq-webprint
 ```
 
-## One-line advanced printing
+## Print a page
 
 ```ts
 import { printPaged } from "@pandaqi/pq-webprint/paginate";
 
-// Paginates with the page's own stylesheets (including @page, string-set and break rules),
-// waits for fonts and images, prints, and cleans up after the print dialog closes.
-await printPaged({ content: document.getElementById("rulebook"), isolate: "both" });
+await printPaged({
+    content: document.getElementById("rulebook"),
+    isolate: "both",
+});
 ```
 
-`paginate({ content, css })` does the same without opening the print dialog and returns a handle with the generated `.webprint-page` elements. It runs synchronously (no animation frames or observers), so it also works in background tabs, and print-only CSS is scoped to the output on screen so the live page keeps its styling.
+`printPaged` paginates with the page's own CSS, waits for fonts and images, opens the print dialog, and cleans up after printing.
 
-## One-line PDFs from canvases
+Use `paginate({ content, css })` to get the paged output without opening the print dialog. It returns `{ root, pages, pageCount, width, height, destroy() }`.
+
+## Build a PDF from canvases
 
 ```ts
 import { CanvasPdfBuilder } from "@pandaqi/pq-webprint/pdf";
 
-const pdf = new CanvasPdfBuilder({ pageWidth: 8.27, pageHeight: 11.69, unit: "in" });
-await pdf.addCanvas(cardCanvas);                // native JPEG, no JS PNG decoding
-await pdf.addImage(backCanvas, "card-back");    // alias: repeated images embed once
-await pdf.download("My Cards");                  // adds .pdf and triggers a download
+const pdf = new CanvasPdfBuilder({
+    pageWidth: 8.27,
+    pageHeight: 11.69,
+    unit: "in",
+});
+
+await pdf.addCanvas(cardCanvas);
+await pdf.addImage(backCanvas, "card-back");
+await pdf.download("My Cards");
 ```
 
-`PdfDocument` is the DOM-free core underneath: pages, image XObjects (JPEG passthrough, lossless Flate with PNG Up predictor, raw RGB), content streams, xref and trailer.
+- `CanvasPdfBuilder` turns canvases and images into one full-page image per page.
+- `PdfDocument` is the DOM-free core underneath: pages, images, metadata and PDF bytes.
+- Full-page images use native JPEG, lossless Flate, or raw RGB.
 
-## One script tag
+## Browser script
 
 ```html
 <script src="https://unpkg.com/@pandaqi/pq-webprint/dist/pq-webprint.global.js"></script>
@@ -46,24 +59,34 @@ await pdf.download("My Cards");                  // adds .pdf and triggers a dow
 </script>
 ```
 
-The global bundle exposes everything as `PQ_WEBPRINT`. For real projects prefer subpath imports so unused layers never enter the bundle:
+## Imports
 
-| Import | What you get |
+| Import | What it gives you |
 | --- | --- |
-| `@pandaqi/pq-webprint` | Everything (pagination + PDF) |
-| `@pandaqi/pq-webprint/paginate` | Pagination engine, `paginate`, `printPaged`, style collection |
-| `@pandaqi/pq-webprint/paginate/css` | CSS parser, `@page` rules, `content`/`string-set`, media queries |
-| `@pandaqi/pq-webprint/pdf` | `PdfDocument`, `CanvasPdfBuilder`, encoders, download helper |
+| `@pandaqi/pq-webprint` | Both lanes |
+| `@pandaqi/pq-webprint/paginate` | Pagination, printing, style collection |
+| `@pandaqi/pq-webprint/paginate/css` | CSS parser and page/content helpers |
+| `@pandaqi/pq-webprint/pdf` | PDF writer, canvas builder, encoders |
 | `@pandaqi/pq-webprint/global` | Same API without touching `globalThis` |
 
-See [DOCS.md](DOCS.md) for the full API and [ROADMAP.md](ROADMAP.md) for planned PDF features.
+## Learn more
+
+- [Documentation](DOCS.md)
+- [Architecture decision](docs/architecture.md)
+- [Benchmarks against Paged.js and jsPDF](docs/benchmarks.md)
+- [Roadmap](ROADMAP.md)
 
 ## Development
 
-```
+```sh
 bun install
+bun run lint
 bun run typecheck
-bun run build       # dist/: ESM + .d.ts and the IIFE bundle
-bun run test        # unit tests (PDF writer, CSS parser, rule evaluation)
-bun tests/browser/check.mjs   # real-browser checks (needs Chrome; run `bun run build` first)
+bun run build
+bun run test              # unit tests
+bun run test:browser      # real Chrome checks (build first)
+bun run test:planned      # RED unit tests for roadmap features (expected to fail now)
+bun run test:planned:browser  # RED browser tests for roadmap layout features
+bun run benchmark         # measure against Paged.js and jsPDF
+bun run docs:build
 ```

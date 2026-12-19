@@ -1,42 +1,69 @@
-/* Turning style sources from the page (or explicit CSS/URLs) into plain CSS text for the engine. */
-import type { StyleSource } from "../types";
+import { isQuoteChar, scanCommentEnd, scanParenEnd, scanQuoted } from "./scanner";
+import type { ResolvedStyleSheet, StyleSource } from "./types";
 
-export interface ResolvedStyleSheet
+export type { ResolvedStyleSheet } from "./types";
+
+const mediaOf = (raw: string | null | undefined): string | undefined =>
 {
-    css: string;
-    baseUrl: string;
-    source?: string;
-}
+    const media = raw?.trim() ?? "";
+    if(!media || media.toLowerCase() === "all") { return undefined; }
+    return media;
+};
 
-/** Collects every readable stylesheet on the page in document order. */
+const linkStyleSource = (link: HTMLLinkElement, media: string | undefined): StyleSource | null =>
+{
+    if(!link.href || link.disabled) { return null; }
+    if((link.getAttribute("rel") ?? "").split(/\s+/).includes("alternate")) { return null; }
+    return { url: link.href, media };
+};
+
+const styleSourceForNode = (node: Element, doc: Document): StyleSource | null =>
+{
+    if(node.hasAttribute("data-webprint") || node.hasAttribute("data-webprint-style")) { return null; }
+    const media = mediaOf(node.getAttribute("media"));
+    if(node.tagName.toLowerCase() === "link") { return linkStyleSource(node as HTMLLinkElement, media); }
+    const css = node.textContent ?? "";
+    if(!css.trim()) { return null; }
+    return { css, media, baseUrl: doc.baseURI };
+};
+
 export const collectStyles = (doc: Document = document): StyleSource[] =>
 {
     const sources: StyleSource[] = [];
     const nodes = Array.from(doc.querySelectorAll("style, link[rel~='stylesheet']"));
     for(const node of nodes)
     {
-        if(node.hasAttribute("data-webprint") || node.hasAttribute("data-webprint-style")) { continue; }
-
-        const mediaAttr = node.getAttribute("media");
-        const media = mediaAttr && mediaAttr.trim() && mediaAttr.trim().toLowerCase() !== "all" ? mediaAttr.trim() : undefined;
-
-        if(node.tagName.toLowerCase() === "link")
-        {
-            const link = node as HTMLLinkElement;
-            if(!link.href || link.disabled) { continue; }
-            if((link.getAttribute("rel") ?? "").split(/\s+/).includes("alternate")) { continue; }
-            sources.push({ url: link.href, media });
-            continue;
-        }
-
-        const css = node.textContent ?? "";
-        if(!css.trim()) { continue; }
-        sources.push({ css, media, baseUrl: doc.baseURI });
+        const source = styleSourceForNode(node, doc);
+        if(source) { sources.push(source); }
     }
     return sources;
 };
 
-/** Rewrites relative url(...) references so they still resolve after the CSS is inlined elsewhere. */
+const rewriteUrlContent = (raw: string, baseUrl: string): string | null =>
+{
+    const unquoted = raw.replace(/^["']|["']$/g, "");
+    if(!unquoted || /^(data:|https?:|blob:|#|\/\/)/i.test(unquoted)) { return null; }
+    try
+    {
+        const absolute = new URL(unquoted, baseUrl).href;
+        return `url("${absolute.replace(/"/g, "\\\"")}")`;
+    }
+    catch
+    {
+        return null;
+    }
+};
+
+const readUrlToken = (css: string, start: number, baseUrl: string): { text: string; next: number } =>
+{
+    const close = scanParenEnd(css, start + 3);
+    const hasClose = close > start + 4 && css[close - 1] === ")";
+    const raw = css.slice(start + 4, hasClose ? close - 1 : close).trim();
+    const replacement = rewriteUrlContent(raw, baseUrl);
+    if(replacement === null) { return { text: css.slice(start, close), next: close }; }
+    return { text: replacement, next: close };
+};
+
 export const absolutizeCssUrls = (css: string, baseUrl: string): string =>
 {
     if(!baseUrl) { return css; }
@@ -46,66 +73,25 @@ export const absolutizeCssUrls = (css: string, baseUrl: string): string =>
     while(i < length)
     {
         const ch = css[i];
-        if(ch === '"' || ch === "'")
+        if(isQuoteChar(ch))
         {
-            const quote = ch;
-            const start = i;
-            i++;
-            while(i < length)
-            {
-                if(css[i] === "\\") { i += 2; continue; }
-                if(css[i] === quote) { i++; break; }
-                i++;
-            }
-            out += css.slice(start, i);
+            const end = scanQuoted(css, i);
+            out += css.slice(i, end);
+            i = end;
             continue;
         }
         if(ch === "/" && css[i + 1] === "*")
         {
-            const end = css.indexOf("*/", i + 2);
-            const stop = end < 0 ? length : end + 2;
-            out += css.slice(i, stop);
-            i = stop;
+            const end = scanCommentEnd(css, i);
+            out += css.slice(i, end);
+            i = end;
             continue;
         }
         if((ch === "u" || ch === "U") && /^url\(/i.test(css.slice(i, i + 4)))
         {
-            const open = i + 3;
-            let j = open + 1;
-            let quote = "";
-            while(j < length)
-            {
-                const c = css[j];
-                if(quote)
-                {
-                    if(c === "\\") { j += 2; continue; }
-                    if(c === quote) { quote = ""; }
-                    j++;
-                    continue;
-                }
-                if(c === '"' || c === "'") { quote = c; j++; continue; }
-                if(c === ")") { break; }
-                j++;
-            }
-            const raw = css.slice(open + 1, j).trim();
-            const unquoted = raw.replace(/^["']|["']$/g, "");
-            if(!unquoted || /^(data:|https?:|blob:|#|\/\/)/i.test(unquoted))
-            {
-                out += css.slice(i, j + 1);
-            }
-            else
-            {
-                try
-                {
-                    const absolute = new URL(unquoted, baseUrl).href;
-                    out += `url("${absolute.replace(/"/g, "\\\"")}")`;
-                }
-                catch
-                {
-                    out += css.slice(i, j + 1);
-                }
-            }
-            i = j + 1;
+            const token = readUrlToken(css, i, baseUrl);
+            out += token.text;
+            i = token.next;
             continue;
         }
         out += ch;
@@ -121,70 +107,83 @@ const fetchCssText = async (url: string): Promise<string> =>
     return await response.text();
 };
 
-/**
- * Resolves StyleSource entries (raw CSS strings, inline objects or stylesheet URLs) to CSS text.
- * `input === undefined` means "use every stylesheet currently on the page".
- */
+interface RemoteStyle
+{
+    css: string;
+    baseUrl: string;
+    source: string;
+}
+
+const loadRemoteStyle = async (
+    rawUrl: string,
+    baseURI: string,
+    fetchCache: Map<string, Promise<string>>,
+): Promise<RemoteStyle | null> =>
+{
+    try
+    {
+        const url = new URL(rawUrl, baseURI).href;
+        let fetched = fetchCache.get(url);
+        if(!fetched)
+        {
+            fetched = fetchCssText(url);
+            fetchCache.set(url, fetched);
+        }
+        const text = await fetched;
+        return { css: absolutizeCssUrls(text, url), baseUrl: url, source: url };
+    }
+    catch(error)
+    {
+        console.warn(`[pq-webprint] Could not load stylesheet ${rawUrl}:`, error);
+        return null;
+    }
+};
+
+const wrapMedia = (css: string, media: string | undefined): string =>
+{
+    if(!media) { return css; }
+    return `@media ${media} {\n${css}\n}`;
+};
+
+const resolveStyleItem = async (
+    item: StyleSource,
+    baseURI: string,
+    fetchCache: Map<string, Promise<string>>,
+): Promise<ResolvedStyleSheet | null> =>
+{
+    if(typeof item === "string") { return item.trim() ? { css: item, baseUrl: baseURI } : null; }
+    if(!item) { return null; }
+    const media = mediaOf(item.media);
+    const baseUrl = item.baseUrl ?? baseURI;
+    const remote = item.url ? await loadRemoteStyle(item.url, baseURI, fetchCache) : null;
+    if(item.url && !remote) { return null; }
+    if(remote) { return { css: wrapMedia(remote.css, media), baseUrl: remote.baseUrl, source: remote.source }; }
+    if(!item.css || !item.css.trim()) { return null; }
+    const css = absolutizeCssUrls(item.css, baseUrl);
+    if(!css.trim()) { return null; }
+    return { css: wrapMedia(css, media), baseUrl };
+};
+
+const inputList = (input: StyleSource | StyleSource[] | undefined, doc: Document | undefined): StyleSource[] =>
+{
+    if(input === undefined) { return doc ? collectStyles(doc) : []; }
+    if(Array.isArray(input)) { return input; }
+    return [input];
+};
+
 export const loadStyleSheets = async (
     input: StyleSource | StyleSource[] | undefined,
     doc: Document | undefined = typeof document !== "undefined" ? document : undefined,
 ): Promise<ResolvedStyleSheet[]> =>
 {
-    const list: StyleSource[] = input === undefined
-        ? (doc ? collectStyles(doc) : [])
-        : Array.isArray(input) ? input : [input];
-
+    const list = inputList(input, doc);
     const baseURI = doc?.baseURI ?? "http://localhost/";
     const fetchCache = new Map<string, Promise<string>>();
     const out: ResolvedStyleSheet[] = [];
-
     for(const item of list)
     {
-        if(typeof item === "string")
-        {
-            if(item.trim()) { out.push({ css: item, baseUrl: baseURI }); }
-            continue;
-        }
-        if(!item) { continue; }
-
-        const media = item.media && item.media.trim() && item.media.trim().toLowerCase() !== "all" ? item.media.trim() : undefined;
-        let css = "";
-        let baseUrl = item.baseUrl ?? baseURI;
-        let source: string | undefined;
-
-        if(item.url)
-        {
-            try
-            {
-                const url = new URL(item.url, baseURI).href;
-                let fetched = fetchCache.get(url);
-                if(!fetched)
-                {
-                    fetched = fetchCssText(url);
-                    fetchCache.set(url, fetched);
-                }
-                css = absolutizeCssUrls(await fetched, url);
-                baseUrl = url;
-                source = url;
-            }
-            catch(error)
-            {
-                console.warn(`[pq-webprint] Could not load stylesheet ${item.url}:`, error);
-                continue;
-            }
-        }
-        else if(item.css && item.css.trim())
-        {
-            css = absolutizeCssUrls(item.css, baseUrl);
-        }
-        else
-        {
-            continue;
-        }
-
-        if(!css.trim()) { continue; }
-        if(media) { css = `@media ${media} {\n${css}\n}`; }
-        out.push({ css, baseUrl, source });
+        const sheet = await resolveStyleItem(item, baseURI, fetchCache);
+        if(sheet) { out.push(sheet); }
     }
     return out;
 };

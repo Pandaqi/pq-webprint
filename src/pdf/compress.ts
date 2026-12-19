@@ -1,9 +1,3 @@
-/* Zlib compression for PDF FlateDecode streams.
- *
- * Browsers, Bun and Node all ship CompressionStream("deflate"), which is native code and fast. The
- * fallback writes a valid zlib stream made of uncompressed deflate blocks, so an environment without
- * CompressionStream still produces a readable PDF instead of failing.
- */
 
 const storedZlib = (data: Uint8Array): Uint8Array =>
 {
@@ -12,7 +6,6 @@ const storedZlib = (data: Uint8Array): Uint8Array =>
     const out = new Uint8Array(2 + data.length + blockCount * 5 + 4);
     let p = 0;
 
-    // zlib header: deflate, 32K window, no dictionary; (0x78 * 256 + 0x01) % 31 === 0
     out[p++] = 0x78;
     out[p++] = 0x01;
 
@@ -21,7 +14,7 @@ const storedZlib = (data: Uint8Array): Uint8Array =>
     {
         const length = Math.min(MAX_BLOCK, data.length - offset);
         const final = block === blockCount - 1 ? 1 : 0;
-        out[p++] = final; // BFINAL + BTYPE 00 (stored)
+        out[p++] = final; 
         out[p++] = length & 0xff;
         out[p++] = (length >> 8) & 0xff;
         out[p++] = (~length) & 0xff;
@@ -31,7 +24,6 @@ const storedZlib = (data: Uint8Array): Uint8Array =>
         offset += length;
     }
 
-    // Adler-32 checksum (big endian)
     let a = 1;
     let b = 0;
     for(let i = 0; i < data.length; i++)
@@ -48,7 +40,6 @@ const storedZlib = (data: Uint8Array): Uint8Array =>
     return p === out.length ? out : out.subarray(0, p);
 };
 
-/** Compresses bytes into a zlib stream (what PDF /FlateDecode expects). */
 export const deflateZlib = async (data: Uint8Array): Promise<Uint8Array> =>
 {
     if(typeof CompressionStream !== "undefined")
@@ -57,7 +48,6 @@ export const deflateZlib = async (data: Uint8Array): Promise<Uint8Array> =>
         {
             const stream = new CompressionStream("deflate");
             const writer = stream.writable.getWriter();
-            // TS 5.9 types BufferSource strictly: hand over a plain ArrayBuffer-backed view.
             const copy = new Uint8Array(data.length);
             copy.set(data);
             const write = writer.write(copy);
@@ -69,7 +59,6 @@ export const deflateZlib = async (data: Uint8Array): Promise<Uint8Array> =>
         }
         catch
         {
-            // fall through to the stored-block writer
         }
     }
     return storedZlib(data);

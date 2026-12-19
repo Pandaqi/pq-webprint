@@ -1,4 +1,3 @@
-// PDF layer: core document writer, image encoders, canvas integration, download helper.
 export * from "./document";
 export * from "./encode";
 export * from "./compress";

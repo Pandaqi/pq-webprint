@@ -1,4 +1,3 @@
-// Pagination layer: CSS collection/parsing, the layout engine and the print helpers.
 export type {
     StyleSource,
     StyleSourceObject,
@@ -38,7 +37,7 @@ export {
     type PageMargins,
     type ResolvedPageBox,
     type PageBoxContext,
-} from "./css/pageRule";
+} from "./css/page-rule";
 export {
     parseContent,
     evaluateContent,
@@ -58,4 +57,4 @@ export {
 } from "./css/process";
 export { scopeSelectorList, PRINT_SCOPE } from "./css/scope";
 export { waitForFonts, waitForImages } from "./assets";
-export { buildBaseCss, markIsolationPath } from "./baseCss";
+export { buildBaseCss, markIsolationPath } from "./base-css";

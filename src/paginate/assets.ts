@@ -1,8 +1,6 @@
-/* Waiting for fonts and images before measuring, with timeouts so a broken asset never blocks print. */
-
 export const waitForFonts = async (timeoutMs = 2000): Promise<void> =>
 {
-    const fonts = (typeof document !== "undefined" ? (document as any).fonts : undefined);
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
     if(!fonts?.ready) { return; }
     await Promise.race([
         Promise.resolve(fonts.ready).catch(() => undefined),

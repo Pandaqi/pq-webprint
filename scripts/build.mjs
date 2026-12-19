@@ -1,18 +1,3 @@
-/* Builds the publishable package.
- *
- *   bun run build
- *
- * The steps are written here (instead of scattered over npm scripts) so `npm publish`, which runs this
- * through `prepublishOnly`, and a local build produce exactly the same tarball:
- *
- *   1. wipe `dist`
- *   2. compile `src/**\/*.ts` to `dist/` as ESM + `.d.ts` (one file per module, so deep imports work)
- *   3. copy what TypeScript cannot compile (none at the moment; every module is plain TS)
- *   4. point every relative import in the compiled files at its real file, so `dist` is valid ES
- *      modules for a plain module loader as well as for a bundler
- *   5. bundle `src/index.ts` once more as an IIFE, for a page that just wants a <script> tag; that
- *      also resolves the whole library once more, so a broken import cannot reach npm unnoticed
- */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join, posix, relative } from "node:path";
@@ -23,7 +8,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 
 
-// Under `bun run` this is the bun binary itself; under node, use bun from PATH.
 const runtime = process.versions.bun ? process.execPath : "bun";
 const run = (args) => execFileSync(runtime, args, { cwd: root, stdio: "inherit" });
 
@@ -47,13 +31,6 @@ const listFiles = (dir) =>
     return found;
 };
 
-/* TypeScript copies import specifiers verbatim, so `import { parse } from "./parser/parser"` stays
- * extensionless in the emitted ESM. Bundlers resolve that; a plain ES module loader does not. Each
- * relative specifier is pointed at the file it already resolves to, which makes `dist` a tree of valid
- * ES modules: the package then works in a bundler, in Bun and from a browser import map alike.
- *
- * Only the compiled files are touched (not the minified vendor bundles copied in below), and a match
- * that sits in a `//` comment — the source has commented-out imports — is left exactly as it is. */
 const fixEsmExtensions = (dir) =>
 {
     const SPECIFIER = /(from\s*|import\s*\(\s*|import\s+)(["'])(\.{1,2}\/[^"']*)(["'])/g;
@@ -70,10 +47,8 @@ const fixEsmExtensions = (dir) =>
 
         const fixed = source.replace(SPECIFIER, (match, lead, open, specifier, close, offset) =>
         {
-            // a commented-out import must stay a comment
             if(source.slice(source.lastIndexOf("\n", offset) + 1, offset).includes("//")) { return match; }
 
-            // `./marked.esm.js`: already a real file, extension included
             if(/\.(m?js|cjs|css|json|svg|png|webp|woff2?)$/i.test(specifier)) { return match; }
 
             if(known.has(posix.join(fromDir, specifier))) { return match; }

@@ -1,6 +1,3 @@
-/* Print media queries. On screen the browser will not evaluate `@media print`, so the engine has to
- * decide itself which blocks apply to the printed page. Only queries that target print outright are
- * unwrapped; responsive feature queries stay as normal conditional blocks. */
 import { splitTopLevel } from "./parser";
 
 export type MediaClass = "print" | "screen" | "conditional";
@@ -20,7 +17,6 @@ const classifySingle = (part: string): MediaClass =>
         text = text.slice(5).trim();
     }
 
-    // media type followed by optional `and ...` conditions
     const match = /^([a-z][a-z0-9-]*)\b([\s\S]*)$/.exec(text);
     if(!match) { return "conditional"; }
     const type = match[1];
@@ -33,11 +29,6 @@ const classifySingle = (part: string): MediaClass =>
     return "conditional";
 };
 
-/**
- * "print": every comma-separated query targets print (and has no feature conditions) -> unwrap.
- * "screen": every query targets screen only -> leave wrapped.
- * "conditional": anything else (responsive features, mixed lists) -> keep as a media block.
- */
 export const classifyMedia = (query: string | undefined | null): MediaClass =>
 {
     if(query === undefined || query === null) { return "print"; }
@@ -48,7 +39,6 @@ export const classifyMedia = (query: string | undefined | null): MediaClass =>
 
     const classes = parts.map((part) =>
     {
-        // `print and (color)` has a feature condition: do not unwrap unconditionally
         const lowered = part.toLowerCase().replace(/^(only|not)\s+/, "");
         const hasFeature = lowered.includes("(") || lowered.includes(" and ");
         const base = classifySingle(part);
@@ -71,7 +61,6 @@ const featureMatches = (feature: string): boolean =>
     }
     catch
     {
-        // an unparsable feature is treated as matching
     }
     return true;
 };
@@ -81,11 +70,9 @@ const singleAppliesToPrint = (part: string): boolean =>
     const classification = classifySingle(part);
     if(classification === "print") { return true; }
     if(classification === "screen") { return false; }
-    // feature-only query: evaluate it against the current viewport as a best effort
     return featureMatches(part.trim());
 };
 
-/** Whether a media query list applies when printing. */
 export const mediaMatchesPrint = (query: string | undefined | null): boolean =>
 {
     if(query === undefined || query === null) { return true; }

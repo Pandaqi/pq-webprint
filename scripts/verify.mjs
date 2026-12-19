@@ -1,11 +1,3 @@
-/* Checks the built package against what its consumers ask of it. `bun run build` calls this before
- * `smoke.mjs`, so a package that packs but cannot be reached never reaches npm.
- *
- * Everything it looks for compiles and bundles cleanly, which is why it is checked against the built
- * tree instead: a module specifier that resolves to nothing, an `exports` target that was never
- * emitted, a folder with an `index.js` and no entry, and a file the build should have copied into
- * `dist`.
- */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -16,8 +8,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
-/* Resolving the package by its own name is a self-reference, so it goes through `exports` exactly like
- * a consumer's import does. */
 const resolveOwn = (specifier) =>
 {
     try { return fileURLToPath(import.meta.resolve(specifier)); }
@@ -27,7 +17,6 @@ const resolveOwn = (specifier) =>
 const withoutStar = Object.entries(pkg.exports).filter(([key]) => !key.includes("*"));
 const problems = [];
 
-// Every fixed export key has to map to a file that exists (this is the only check that sees `.d.ts`).
 for(const [key, value] of withoutStar)
 {
     if(key === "./package.json") { continue; }
@@ -37,7 +26,6 @@ for(const [key, value] of withoutStar)
     }
 }
 
-// And every one of them, plus every file the build copies in, has to resolve as a module specifier.
 for(const [key] of withoutStar)
 {
     if(key === "./package.json") { continue; }
@@ -47,23 +35,22 @@ for(const [key] of withoutStar)
     else if(!existsSync(path)) { problems.push(`${specifier} -> ${path} (missing)`); }
 }
 
-for(const file of SHIPPED_FILES)
+const checkShippedResolution = (file) =>
 {
-    // a stylesheet or a folder is served as it is, not imported
-    if(!/\.(mjs|cjs|js)$/.test(file))
-    {
-        if(!existsSync(join(dist, file))) { problems.push(`dist/${file} (not copied)`); }
-        continue;
-    }
-
     const specifier = `${pkg.name}/${file}`;
     const path = resolveOwn(specifier);
-    if(!path) { problems.push(`${specifier} (does not resolve)`); }
-    else if(!existsSync(path)) { problems.push(`${specifier} -> ${path} (missing)`); }
-}
+    if(!path) { problems.push(`${specifier} (does not resolve)`); return; }
+    if(!existsSync(path)) { problems.push(`${specifier} -> ${path} (missing)`); }
+};
 
-// A folder with an index has to be importable as a subpath too, or code that used to deep-import from
-// the source tree silently loses its entry point.
+const checkShippedFile = (file) =>
+{
+    if(/\.(mjs|cjs|js)$/.test(file)) { checkShippedResolution(file); return; }
+    if(!existsSync(join(dist, file))) { problems.push(`dist/${file} (not copied)`); }
+};
+
+for(const file of SHIPPED_FILES) { checkShippedFile(file); }
+
 const foldersWithIndex = [];
 const walk = (dir, prefix) =>
 {

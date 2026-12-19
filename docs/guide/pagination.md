@@ -4,50 +4,61 @@
 import { paginate, printPaged, collectStyles } from "@pandaqi/pq-webprint/paginate";
 ```
 
-`paginate(options)` turns HTML into fixed-size `.webprint-page` elements synchronously (no animation frames, no observers, works in hidden tabs). `printPaged(options)` paginates, calls `window.print()` and removes the output after `afterprint`.
+`paginate(options)` turns HTML into fixed-size `.webprint-page` elements synchronously. `printPaged(options)` paginates, calls `window.print()`, and removes the output after `afterprint`.
 
 ## Options
 
-| Key | Type | Default | |
+| Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `content` | `Element \| DocumentFragment \| string` | — | What to paginate. |
-| `css` | `StyleSource \| StyleSource[]` | all page stylesheets | CSS strings, `{ css, url, media, baseUrl }` objects. |
+| `content` | `Element \| DocumentFragment \| string` | required | What to paginate. |
+| `css` | `StyleSource \| StyleSource[]` | all page stylesheets | CSS strings or `{ css, url, media, baseUrl }` objects. |
 | `mount` | `HTMLElement \| string` | `document.body` | Where `.webprint-output` is inserted. |
 | `className` | `string` | | Extra class on `.webprint-output`. |
-| `isolate` | `"none" \| "print" \| "screen" \| "both"` | `"print"` | Hides `body > *:not(.webprint-output)` in the chosen media. `"both"` hides the live page on screen and in print. |
+| `isolate` | `"none" \| "print" \| "screen" \| "both"` | `"print"` | Hides other content while keeping the output and its mount ancestors visible. |
 | `waitForAssets` | `boolean` | `true` | Wait for fonts and images before measuring. |
-| `imageTimeout` / `fontTimeout` | `number` | `10000` / `2000` | Caps in milliseconds. |
-| `autoPrint` | `boolean` (printPaged) | `true` | `false` only paginates. |
-| `cleanupAfterPrint` | `boolean` (printPaged) | `true` | Remove the output on `afterprint`. |
-| `onReady` | `(job) => void` (printPaged) | | Runs after pagination, before `window.print()`. |
-| `onAfterPrint` | `() => void` (printPaged) | | Runs after the output is destroyed on `afterprint`. |
+| `imageTimeout` / `fontTimeout` | `number` | `10000` / `2000` | Wait caps in milliseconds. |
+| `autoPrint` | `boolean` (`printPaged`) | `true` | `false` only paginates. |
+| `cleanupAfterPrint` | `boolean` (`printPaged`) | `true` | Destroy the output on `afterprint`. |
+| `onReady` | `(job) => void` (`printPaged`) | | Runs after pagination, before printing. |
+| `onAfterPrint` | `() => void` (`printPaged`) | | Runs after cleanup. |
 
 `paginate()` returns `{ root, pages, pageCount, width, height, destroy() }`.
 
 ## Output structure
 
-```
+```text
 .webprint-output
   .webprint-pages
     .webprint-page
       .webprint-pagebox
-        .webprint-margin.webprint-margin-top-left (and 15 other margin boxes)
+        .webprint-margin.webprint-margin-top-left (16 margin boxes)
         .webprint-content
-          .webprint-flow   <- paginated content
+          .webprint-flow
 ```
 
-The source is measured in a hidden `.webprint-source-stage` (removed afterwards), never by modifying your live content. Injected styles carry `data-webprint-style="engine|css|geometry"` and are removed by `destroy()`.
+- Source content is measured in a hidden `.webprint-source-stage` (removed after pagination).
+- Live source elements are moved during the job and put back by `destroy()`.
+- Injected styles use `data-webprint-style="engine|css|geometry"` and are removed by `destroy()`.
+- Mixed inline runs get a `.webprint-anon` wrapper block that can split.
 
 ## Supported CSS
 
-- **Pages:** `@page`, named pages (`@page wide`), `:first`, `:left`, `:right`, `:blank`, `size` (A3–A6, B4/B5, JIS-B4/B5, letter, legal, ledger, explicit lengths, portrait/landscape), `margin` shorthand and longhands, all 16 margin boxes.
-- **Margin box content:** strings, `counter(page)`, `counter(pages)` (decimal/roman/alpha), `string(name [, first|start|last|first-except])`, `attr(name)`, quotes, `none`. Declarations like `font-size`, `color`, `letter-spacing` apply as inline styles.
-- **Running headers:** `string-set: name attr(x)` or `content()`, comma-separated assignments.
-- **Breaks:** `break-before` / `break-after` (`page`/`always`, `left`, `right` with blank parity pages), `break-inside: avoid`; legacy `page-break-*` fallback. Table rows are unbreakable.
-- **Keep with next:** a heading (or small block containing a heading) with `break-after: avoid` reserves 2.5 lines; if less space remains it moves to the next page.
-- **Splitting:** leaf blocks split at the last fitting line at a word boundary; `.webprint-split-to` / `.webprint-split-from` reset box spacing and list markers. Ordered lists continue their numbering (`start` attribute), tables repeat `thead` and `colgroup`.
-- **Media:** `@media print` blocks are kept for print and copied with selectors scoped to `.webprint-output` for on-screen preview and measurement, so they never restyle the live page. `html`/`:root`/`body` selectors map onto the output root, which mirrors body classes. Conditional feature queries stay wrapped.
+- **Pages:** `@page`, named pages, `:first`, `:left`, `:right`, `:blank`; `size` for A3–A6, B4/B5, JIS-B4/B5, letter, legal, ledger, explicit lengths, portrait/landscape; `margin` shorthand and longhands; all 16 margin boxes.
+- **Margin content:** strings, `counter(page)`/`counter(pages)` (decimal, roman, alpha), `string(name [, first|start|last|first-except])`, quotes, `none`/`normal`. Other declarations become inline styles.
+- **Running strings:** `string-set` with strings, `attr()`, `content()`, comma-separated assignments.
+- **Breaks:** `break-before`/`break-after` (`page`/`always`, `left`, `right` with blank parity pages), `break-inside: avoid`; legacy `page-break-*` fallback; table rows stay whole.
+- **Keep with next:** a heading with `break-after: avoid` moves with about 2.5 lines of following content.
+- **Splitting:** leaf blocks split at the last fitting line at a word boundary; split halves get `.webprint-split-to`/`.webprint-split-from`; ordered lists keep numbering; tables repeat `thead` and `colgroup`.
+- **Replaced elements:** images, SVG, canvas, etc. move whole instead of splitting.
+- **Media and scoping:** `@media print` stays for print and gets a `.webprint-output`-scoped copy for screen preview and measurement; `html`/`:root`/`body` map to the output root; body classes are mirrored.
+- **Conditional media and wrappers:** feature queries stay wrapped; `@supports`, `@layer`, `@container` are scoped in the preview copy.
 
-## Not supported
+## Not yet supported
 
-Multi-column layouts, footnotes, `target-counter()` cross-references, PDF outlines, `:nth()` page selectors, `@page` bleed/marks, `@import`, and splitting inside replaced elements or arbitrary flex/grid rows (such blocks move whole, or overflow if taller than a page).
+Multi-column flow, flex/grid row splitting, footnotes, `target-counter()`, `leader()`, `:nth()` page selectors, `@page` bleed/marks, custom counters, `@import` resolution, and PDF outlines. See [ROADMAP.md](https://github.com/Pandaqi/pq-webprint/blob/main/ROADMAP.md).
+
+## Next
+
+- [PDF writing](/guide/pdf)
+- [Architecture](/architecture)
+- [Benchmarks](/benchmarks)

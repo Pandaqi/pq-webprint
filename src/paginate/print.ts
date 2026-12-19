@@ -1,4 +1,3 @@
-/* One-call printing: paginate, wait for the caller's hook, call window.print(), clean up after. */
 import { paginate } from "./paginate";
 import type { PagedDocument, PrintPagedOptions } from "./types";
 

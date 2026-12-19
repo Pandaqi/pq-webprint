@@ -1,33 +1,42 @@
 # PDF writing
 
 ```ts
-import { PdfDocument, CanvasPdfBuilder, resolveEncoding } from "@pandaqi/pq-webprint/pdf";
+import { PdfDocument, CanvasPdfBuilder } from "@pandaqi/pq-webprint/pdf";
 ```
 
-`/pdf` is DOM-free at its core and has no runtime dependencies.
+The PDF lane is DOM-free at its core and has no runtime dependencies.
 
 ## `CanvasPdfBuilder`
 
-Builds a PDF with one full-page image per page from canvases or images.
+Builds one full-page image per PDF page from canvases or images.
 
 ```ts
 const pdf = new CanvasPdfBuilder({
-    pageWidth: 8.27, pageHeight: 11.69, unit: "in",
+    pageWidth: 8.27,
+    pageHeight: 11.69,
+    unit: "in",
+    mode: "jpeg",
+    quality: 0.88,
     lossless: false,
     compression: "MEDIUM",
     maxPages: 0,
     metadata: { title: "Cards" },
 });
+
 await pdf.addCanvas(canvas, "alias");
 await pdf.addImage(imageElement);
-await pdf.download("Cards"); // Cards.pdf
+await pdf.download("Cards");
 ```
 
-- `addCanvas` / `addImage` accept `HTMLCanvasElement`, `OffscreenCanvas`, `HTMLImageElement`, `ImageBitmap`, `ImageData` or `Blob`, queued in order and returning Promises.
-- An alias (string, or object identity via `aliasOf` in higher-level wrappers) reuses the encoded image for repeated pages.
-- Encodings: native JPEG (`convertToBlob`/`toBlob`, quality by compression level) passes straight through as `/DCTDecode`; `lossless: true` uses RGB + PNG Up filter + Flate; `compression: "NONE"` stores raw RGB.
-- Compression levels: `NONE` (raw RGB), `FAST` (JPEG 0.78), `MEDIUM` (JPEG 0.88), `SLOW` (JPEG 0.95).
-- Transparent pixels are flattened on white.
+- `addCanvas` / `addImage` accept `HTMLCanvasElement`, `OffscreenCanvas`, `HTMLImageElement`, `ImageBitmap`, `ImageData`, or `Blob`, queued in order and returning Promises.
+- Alias strings or object identity reuse the first encoded image for repeated pages.
+- `mode`: `"jpeg"`, `"lossless"`, or `"raw"`; `quality` overrides JPEG quality.
+- `compression`: `"NONE"` (raw RGB), `"FAST"` (JPEG 0.78), `"MEDIUM"` (JPEG 0.88), `"SLOW"` (JPEG 0.95).
+- `lossless: true` forces lossless RGB with Flate.
+- JPEG uses the browser's canvas encoder and passes bytes through as `/DCTDecode`; lossless uses PNG Up filter with Flate; raw stores RGB bytes.
+- Transparent pixels flatten on white in builder output.
+- `pageCount`, `isFull`, and `getPageSizeInPoints()` report state.
+- `download(name)` appends `.pdf` unless it is already present.
 
 ## `PdfDocument`
 
@@ -40,10 +49,26 @@ doc.addPage({ width: 210, height: 297, unit: "mm" }).drawImage(img);
 const bytes = doc.toBytes();
 ```
 
-Images support JPEG passthrough, kinds of Flate streams (`decodeParms` for `/Predictor 15`), raw RGB, deduplication by `key`, and are emitted only when placed on a page.
+- Units: `pt` (default), `in`, `mm`, `px`.
+- Images support JPEG passthrough, Flate with optional decode parameters (`/Predictor 15`), raw RGB, and `DeviceRGB` or `DeviceGray` color spaces.
+- Dedupes images by optional `key`; images never placed on a page are omitted.
+- Page placement is top-left based in points; defaults fill the page.
+- Metadata supports ASCII or UTF-16BE, with `/Producer (pq-webprint)` by default.
+- `toBytes()` returns `Uint8Array`; `toBlob()` returns a PDF Blob.
 
-## Low-level encoders
+## Low-level helpers
 
-`rgbaToRgb`, `applyPngUpFilter`, `encodeRgbRaw`, `encodeRgbLossless`, `encodeRgbaToImage`, `readJpegSize`, `deflateZlib`, `storedZlibBytes`, `formatNumber`, `pdfTextString`, `toPoints`, `downloadBlob`.
+- Canvas: `encodeCanvas`, `encodeCanvasToJpeg`, `flattenCanvasOnWhite`, `sourceToCanvas`.
+- Pixels: `rgbaToRgb`, `applyPngUpFilter`, `encodeRgbRaw`, `encodeRgbLossless`, `encodeRgbaToImage`, `readJpegSize`.
+- Bytes: `encodeAscii`, `encodeUtf8`, `concatBytes`, `formatNumber`, `pdfTextString`, `toPoints`, `UNIT_TO_POINTS`, `downloadBlob`.
+- Compression and options: `deflateZlib`, `storedZlibBytes`, `resolveEncoding`.
 
-See [ROADMAP.md](https://github.com/Pandaqi/pq-webprint/blob/main/ROADMAP.md) for vector drawing, text and other PDF features.
+## Planned features
+
+Vector drawing, standard-font text, transparency, PNG passthrough, page presets, templates, outlines and links. See [ROADMAP.md](https://github.com/Pandaqi/pq-webprint/blob/main/ROADMAP.md).
+
+## Next
+
+- [Pagination](/guide/pagination)
+- [Architecture](/architecture)
+- [Benchmarks](/benchmarks)

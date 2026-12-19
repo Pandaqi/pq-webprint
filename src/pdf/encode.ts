@@ -1,4 +1,3 @@
-/* Pure image encoding: pixel buffers in, PDF-ready streams out. No DOM, so it runs in Bun/Node too. */
 import { deflateZlib } from "./compress";
 
 export type EncodedImageFormat = "jpeg" | "raw" | "flate";
@@ -9,11 +8,9 @@ export interface EncodedImage
     height: number;
     format: EncodedImageFormat;
     data: Uint8Array;
-    /** PDF /DecodeParms body without the surrounding << >>, for predictor-compressed streams. */
     decodeParms?: string;
 }
 
-/** Drops the alpha channel, compositing transparent pixels onto a solid background (default white). */
 export const rgbaToRgb = (rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, background = 255): Uint8Array =>
 {
     const pixels = width * height;
@@ -50,11 +47,6 @@ export const rgbaToRgb = (rgba: Uint8ClampedArray | Uint8Array, width: number, h
     return out;
 };
 
-/**
- * Applies the PNG "Up" filter to every row and prefixes each row with filter type 2.
- * That is PDF Predictor 15: the Deflate stream is much smaller for the flat areas that make up
- * printed cards and boards, and decoders undo it before painting.
- */
 export const applyPngUpFilter = (rgb: Uint8Array, width: number, height: number): Uint8Array =>
 {
     const rowBytes = width * 3;
@@ -63,7 +55,7 @@ export const applyPngUpFilter = (rgb: Uint8Array, width: number, height: number)
     {
         const rowIn = y * rowBytes;
         const rowOut = y * (rowBytes + 1);
-        out[rowOut] = 2; // Up
+        out[rowOut] = 2; 
         if(y === 0)
         {
             out.set(rgb.subarray(rowIn, rowIn + rowBytes), rowOut + 1);
@@ -108,7 +100,15 @@ export const encodeRgbaToImage = async (
     return mode === "raw" ? encodeRgbRaw(rgb, width, height) : encodeRgbLossless(rgb, width, height);
 };
 
-/** Reads width and height from a JPEG's Start-Of-Frame marker, without decoding the pixels. */
+const readSofRegion = (bytes: Uint8Array, offset: number): { width: number; height: number } | "stop" =>
+{
+    if(offset + 6 >= bytes.length) { return "stop"; }
+    const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
+    const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
+    if(width > 0 && height > 0) { return { width, height }; }
+    return "stop";
+};
+
 export const readJpegSize = (bytes: Uint8Array): { width: number; height: number } =>
 {
     if(bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8)
@@ -135,14 +135,9 @@ export const readJpegSize = (bytes: Uint8Array): { width: number; height: number
             (marker >= 0xc5 && marker <= 0xc7) ||
             (marker >= 0xc9 && marker <= 0xcb) ||
             (marker >= 0xcd && marker <= 0xcf);
-        if(isStartOfFrame)
-        {
-            if(offset + 6 >= bytes.length) { break; }
-            const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
-            const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
-            if(width > 0 && height > 0) { return { width, height }; }
-            break;
-        }
+        const sof = isStartOfFrame ? readSofRegion(bytes, offset) : null;
+        if(sof === "stop") { break; }
+        if(sof !== null) { return sof; }
         offset += segmentLength;
     }
     throw new Error("JPEG has no Start-Of-Frame marker");

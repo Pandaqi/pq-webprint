@@ -1,10 +1,4 @@
-/* A compact CSS block parser.
- *
- * The engine only needs three things from a stylesheet: top-level rules (to find break/string/page
- * declarations), @page blocks (size, margins, margin boxes) and @media blocks (to unwrap print
- * rules for on-screen measurement). A full CSS AST library (css-tree, as Paged.js uses) is far more
- * code than that. This scanner keeps the raw text of every block and parses declarations on demand.
- */
+import { isQuoteChar, isSpaceChar, scanCommentEnd, scanParenEnd, scanQuoted, skipTrivia } from "./scanner";
 
 export interface CssRuleNode
 {
@@ -37,236 +31,222 @@ export type MarginBoxName = typeof MARGIN_BOX_NAMES[number];
 
 const MARGIN_BOX_SET = new Set<string>(MARGIN_BOX_NAMES);
 
-/** Removes comments without touching strings. */
-export const stripComments = (css: string): string =>
+const copyCommentNewlines = (raw: string): string =>
 {
     let out = "";
-    let i = 0;
-    let quote = "";
-    const length = css.length;
-    while(i < length)
+    for(const ch of raw)
     {
-        const ch = css[i];
-        if(quote)
-        {
-            out += ch;
-            if(ch === "\\" && i + 1 < length) { out += css[i + 1]; i += 2; continue; }
-            if(ch === quote) { quote = ""; }
-            i++;
-            continue;
-        }
-        if(ch === '"' || ch === "'") { quote = ch; out += ch; i++; continue; }
-        if(ch === "/" && css[i + 1] === "*")
-        {
-            const end = css.indexOf("*/", i + 2);
-            const stop = end < 0 ? length : end + 2;
-            // keep line structure for readability of emitted CSS
-            for(let j = i; j < stop; j++) { if(css[j] === "\n") { out += "\n"; } }
-            if(stop > i && css[stop - 1] !== "\n" && out.length > 0 && out[out.length - 1] !== "\n") { out += " "; }
-            i = stop;
-            continue;
-        }
-        out += ch;
-        i++;
+        if(ch === "\n") { out += "\n"; }
     }
     return out;
 };
 
-/** Finds the index of the closing brace matching the `{` at openIndex (or css.length if missing). */
-export const findBlockEnd = (css: string, openIndex: number): number =>
+export const stripComments = (css: string): string =>
 {
-    let depth = 0;
-    let quote = "";
-    let i = openIndex;
-    const length = css.length;
-    while(i < length)
+    let out = "";
+    let i = 0;
+    while(i < css.length)
     {
         const ch = css[i];
-        if(quote)
+        if(isQuoteChar(ch))
         {
-            if(ch === "\\") { i += 2; continue; }
-            if(ch === quote) { quote = ""; }
+            const end = scanQuoted(css, i);
+            out += css.slice(i, end);
+            i = end;
+            continue;
+        }
+        if(ch !== "/" || css[i + 1] !== "*")
+        {
+            out += ch;
             i++;
             continue;
         }
-        if(ch === '"' || ch === "'") { quote = ch; i++; continue; }
-        if(ch === "/" && css[i + 1] === "*")
-        {
-            const end = css.indexOf("*/", i + 2);
-            i = end < 0 ? length : end + 2;
-            continue;
-        }
-        if(ch === "{") { depth++; }
-        else if(ch === "}")
-        {
-            depth--;
-            if(depth === 0) { return i; }
-        }
+        const end = scanCommentEnd(css, i);
+        const comment = css.slice(i, end);
+        out += copyCommentNewlines(comment);
+        const hasNewline = comment.endsWith("\n");
+        const needsSpace = !hasNewline && out.length > 0 && !out.endsWith("\n");
+        out += needsSpace ? " " : "";
+        i = end;
+    }
+    return out;
+};
+
+export const findBlockEnd = (css: string, openIndex: number): number =>
+{
+    let depth = 0;
+    let i = openIndex;
+    while(i < css.length)
+    {
+        const ch = css[i];
+        if(isQuoteChar(ch)) { i = scanQuoted(css, i); continue; }
+        if(ch === "/" && css[i + 1] === "*") { i = scanCommentEnd(css, i); continue; }
+        if(ch === "{") { depth++; i++; continue; }
+        if(ch !== "}") { i++; continue; }
+        depth--;
+        if(depth === 0) { return i; }
         i++;
     }
-    return length;
+    return css.length;
 };
 
 const scanPrelude = (css: string, start: number): { end: number; terminator: "{" | ";" | null } =>
 {
     let i = start;
-    let quote = "";
     let parens = 0;
     let brackets = 0;
-    const length = css.length;
-    while(i < length)
+    while(i < css.length)
     {
         const ch = css[i];
-        if(quote)
-        {
-            if(ch === "\\") { i += 2; continue; }
-            if(ch === quote) { quote = ""; }
-            i++;
-            continue;
-        }
-        if(ch === '"' || ch === "'") { quote = ch; i++; continue; }
-        if(ch === "/" && css[i + 1] === "*")
-        {
-            const end = css.indexOf("*/", i + 2);
-            i = end < 0 ? length : end + 2;
-            continue;
-        }
+        if(isQuoteChar(ch)) { i = scanQuoted(css, i); continue; }
+        if(ch === "/" && css[i + 1] === "*") { i = scanCommentEnd(css, i); continue; }
         if(ch === "(") { parens++; i++; continue; }
         if(ch === ")") { parens = Math.max(0, parens - 1); i++; continue; }
         if(ch === "[") { brackets++; i++; continue; }
         if(ch === "]") { brackets = Math.max(0, brackets - 1); i++; continue; }
-        if(parens === 0 && brackets === 0)
-        {
-            if(ch === "{") { return { end: i, terminator: "{" }; }
-            if(ch === ";") { return { end: i, terminator: ";" }; }
-        }
+        if(parens === 0 && brackets === 0 && ch === "{") { return { end: i, terminator: "{" }; }
+        if(parens === 0 && brackets === 0 && ch === ";") { return { end: i, terminator: ";" }; }
         i++;
     }
-    return { end: length, terminator: null };
+    return { end: css.length, terminator: null };
+};
+
+const readAtRule = (css: string, start: number): { node: CssAtRuleNode; next: number } | null =>
+{
+    if(css[start] !== "@") { return null; }
+    let j = start + 1;
+    while(j < css.length && /[a-zA-Z0-9_-]/.test(css[j])) { j++; }
+    if(j === start + 1) { return null; }
+    const name = css.slice(start + 1, j).toLowerCase();
+    const scan = scanPrelude(css, j);
+    const prelude = css.slice(j, scan.end).trim();
+    if(scan.terminator === ";")
+    {
+        return {
+            node: { type: "at", name, prelude, body: null, raw: css.slice(start, scan.end + 1) },
+            next: scan.end + 1,
+        };
+    }
+    if(scan.terminator !== "{") { return null; }
+    const blockEnd = findBlockEnd(css, scan.end);
+    const body = css.slice(scan.end + 1, blockEnd);
+    const next = blockEnd < css.length ? blockEnd + 1 : css.length;
+    return {
+        node: { type: "at", name, prelude, body, raw: css.slice(start, next) },
+        next,
+    };
+};
+
+const readRule = (css: string, start: number): { node: CssRuleNode; next: number } | null =>
+{
+    const scan = scanPrelude(css, start);
+    if(scan.terminator !== "{") { return null; }
+    const blockEnd = findBlockEnd(css, scan.end);
+    const body = css.slice(scan.end + 1, blockEnd);
+    const next = blockEnd < css.length ? blockEnd + 1 : css.length;
+    return {
+        node: { type: "rule", prelude: css.slice(start, scan.end).trim(), body, raw: css.slice(start, next) },
+        next,
+    };
 };
 
 export const parseStylesheet = (css: string): CssNode[] =>
 {
     const nodes: CssNode[] = [];
-    const length = css.length;
     let i = 0;
-    while(i < length)
+    while(i < css.length)
     {
-        // skip whitespace, stray semicolons and comments
-        while(i < length)
+        i = skipTrivia(css, i);
+        i = skipSemicolons(css, i);
+        if(i >= css.length) { break; }
+        const at = readAtRule(css, i);
+        if(at)
         {
-            const ch = css[i];
-            if(ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === ";") { i++; continue; }
-            if(ch === "/" && css[i + 1] === "*")
-            {
-                const end = css.indexOf("*/", i + 2);
-                i = end < 0 ? length : end + 2;
-                continue;
-            }
-            break;
-        }
-        if(i >= length) { break; }
-        const start = i;
-
-        if(css[i] === "@")
-        {
-            let j = i + 1;
-            while(j < length && /[a-zA-Z0-9_-]/.test(css[j])) { j++; }
-            const name = css.slice(i + 1, j).toLowerCase();
-            const scan = scanPrelude(css, j);
-            const prelude = css.slice(j, scan.end).trim();
-            if(scan.terminator === ";")
-            {
-                nodes.push({ type: "at", name, prelude, body: null, raw: css.slice(start, scan.end + 1) });
-                i = scan.end + 1;
-                continue;
-            }
-            if(scan.terminator === "{")
-            {
-                const blockEnd = findBlockEnd(css, scan.end);
-                const body = css.slice(scan.end + 1, blockEnd);
-                const endPos = blockEnd < length ? blockEnd + 1 : length;
-                nodes.push({ type: "at", name, prelude, body, raw: css.slice(start, endPos) });
-                i = endPos;
-                continue;
-            }
-            i = Math.max(scan.end, i + 1);
+            nodes.push(at.node);
+            i = at.next;
             continue;
         }
-
-        const scan = scanPrelude(css, i);
-        if(scan.terminator !== "{")
+        const rule = readRule(css, i);
+        if(rule)
         {
-            i = Math.max(scan.end, i + 1);
+            nodes.push(rule.node);
+            i = rule.next;
             continue;
         }
-        const blockEnd = findBlockEnd(css, scan.end);
-        const body = css.slice(scan.end + 1, blockEnd);
-        const endPos = blockEnd < length ? blockEnd + 1 : length;
-        nodes.push({ type: "rule", prelude: css.slice(i, scan.end).trim(), body, raw: css.slice(start, endPos) });
-        i = endPos;
+        i++;
     }
     return nodes;
 };
 
-/** Splits on a single-character separator, ignoring separators inside strings, parens and brackets. */
+const skipSemicolons = (css: string, start: number): number =>
+{
+    let i = start;
+    while(i < css.length && css[i] === ";") { i++; }
+    return i;
+};
+
 export const splitTopLevel = (value: string, separator: string): string[] =>
 {
     const out: string[] = [];
     let start = 0;
-    let quote = "";
     let parens = 0;
     let brackets = 0;
-    for(let i = 0; i < value.length; i++)
+    let i = 0;
+    while(i < value.length)
     {
         const ch = value[i];
-        if(quote)
-        {
-            if(ch === "\\") { i++; continue; }
-            if(ch === quote) { quote = ""; }
-            continue;
-        }
-        if(ch === '"' || ch === "'") { quote = ch; continue; }
-        if(ch === "(") { parens++; continue; }
-        if(ch === ")") { parens = Math.max(0, parens - 1); continue; }
-        if(ch === "[") { brackets++; continue; }
-        if(ch === "]") { brackets = Math.max(0, brackets - 1); continue; }
+        if(isQuoteChar(ch)) { i = scanQuoted(value, i); continue; }
+        if(ch === "(") { parens++; i++; continue; }
+        if(ch === ")") { parens = Math.max(0, parens - 1); i++; continue; }
+        if(ch === "[") { brackets++; i++; continue; }
+        if(ch === "]") { brackets = Math.max(0, brackets - 1); i++; continue; }
         if(ch === separator && parens === 0 && brackets === 0)
         {
             out.push(value.slice(start, i));
             start = i + 1;
         }
+        i++;
     }
     out.push(value.slice(start));
     return out;
 };
 
-/** Splits a CSS value on whitespace, keeping function calls and strings intact. */
+const flushWord = (out: string[], current: string): string =>
+{
+    if(current) { out.push(current); }
+    return "";
+};
+
 export const splitWhitespaceTopLevel = (value: string): string[] =>
 {
     const out: string[] = [];
     let current = "";
-    let quote = "";
-    let parens = 0;
-    for(let i = 0; i < value.length; i++)
+    let i = 0;
+    while(i < value.length)
     {
         const ch = value[i];
-        if(quote)
+        if(isQuoteChar(ch))
         {
-            current += ch;
-            if(ch === "\\" && i + 1 < value.length) { current += value[++i]; continue; }
-            if(ch === quote) { quote = ""; }
+            const end = scanQuoted(value, i);
+            current += value.slice(i, end);
+            i = end;
             continue;
         }
-        if(ch === '"' || ch === "'") { quote = ch; current += ch; continue; }
-        if(ch === "(") { parens++; current += ch; continue; }
-        if(ch === ")") { parens = Math.max(0, parens - 1); current += ch; continue; }
-        if(parens === 0 && /\s/.test(ch))
+        if(ch === "(")
         {
-            if(current) { out.push(current); current = ""; }
+            const end = scanParenEnd(value, i);
+            current += value.slice(i, end);
+            i = end;
+            continue;
+        }
+        if(isSpaceChar(ch))
+        {
+            current = flushWord(out, current);
+            i++;
             continue;
         }
         current += ch;
+        i++;
     }
     if(current) { out.push(current); }
     return out;
@@ -277,49 +257,46 @@ const parseDeclarationChunk = (chunk: string, out: Declaration[]): void =>
     const colon = chunk.indexOf(":");
     if(colon < 0) { return; }
     const property = chunk.slice(0, colon).trim().toLowerCase();
-    let value = chunk.slice(colon + 1).trim();
-    value = value.replace(/\s*!\s*important\s*$/i, "").trim();
+    const value = chunk.slice(colon + 1).replace(/\s*!\s*important\s*$/i, "").trim();
     if(!property || !value) { return; }
     out.push([property, value]);
 };
 
-/** Parses a declaration list (`prop: value; ...`). Nested blocks are ignored. */
+const scanDeclarationEnd = (text: string, start: number): number =>
+{
+    let i = start;
+    let parens = 0;
+    while(i < text.length)
+    {
+        const ch = text[i];
+        if(isQuoteChar(ch)) { i = scanQuoted(text, i); continue; }
+        if(ch === "(") { parens++; i++; continue; }
+        if(ch === ")") { parens = Math.max(0, parens - 1); i++; continue; }
+        if(ch === "{" && parens === 0)
+        {
+            const end = findBlockEnd(text, i);
+            i = end < text.length ? end + 1 : text.length;
+            continue;
+        }
+        if(ch === ";" && parens === 0) { return i; }
+        i++;
+    }
+    return text.length;
+};
+
 export const parseDeclarations = (body: string): Declaration[] =>
 {
     const text = stripComments(body);
     const out: Declaration[] = [];
     let start = 0;
-    let quote = "";
-    let parens = 0;
     let i = 0;
     while(i < text.length)
     {
-        const ch = text[i];
-        if(quote)
-        {
-            if(ch === "\\") { i += 2; continue; }
-            if(ch === quote) { quote = ""; }
-            i++;
-            continue;
-        }
-        if(ch === '"' || ch === "'") { quote = ch; i++; continue; }
-        if(ch === "(") { parens++; i++; continue; }
-        if(ch === ")") { parens = Math.max(0, parens - 1); i++; continue; }
-        if(ch === "{" && parens === 0)
-        {
-            // nested block inside a declaration list: skip it
-            const end = findBlockEnd(text, i);
-            i = end < text.length ? end + 1 : text.length;
-            continue;
-        }
-        if(ch === ";" && parens === 0)
-        {
-            parseDeclarationChunk(text.slice(start, i), out);
-            start = i + 1;
-        }
-        i++;
+        i = scanDeclarationEnd(text, i);
+        parseDeclarationChunk(text.slice(start, i), out);
+        start = i + 1;
+        i = start;
     }
-    parseDeclarationChunk(text.slice(start), out);
     return out;
 };
 
@@ -329,62 +306,64 @@ export interface ParsedPageBody
     marginBoxes: { name: MarginBoxName; declarations: Declaration[] }[];
 }
 
-/** Parses an @page block: its own descriptors plus nested margin at-rules. */
+interface MarginBoxBlock
+{
+    box: { name: MarginBoxName; declarations: Declaration[] } | null;
+    next: number;
+}
+
+const readMarginBox = (text: string, start: number): MarginBoxBlock | null =>
+{
+    let j = start + 1;
+    while(j < text.length && /[a-zA-Z0-9_-]/.test(text[j])) { j++; }
+    const name = text.slice(start + 1, j).toLowerCase();
+    const scan = scanPrelude(text, j);
+    if(scan.terminator !== "{") { return null; }
+    const blockEnd = findBlockEnd(text, scan.end);
+    const inner = text.slice(scan.end + 1, blockEnd);
+    const next = blockEnd < text.length ? blockEnd + 1 : text.length;
+    if(!MARGIN_BOX_SET.has(name)) { return { box: null, next }; }
+    const marginName = MARGIN_BOX_NAMES.find((entry) => entry === name);
+    if(!marginName) { return { box: null, next }; }
+    return { box: { name: marginName, declarations: parseDeclarations(inner) }, next };
+};
+
+const consumeMarginBoxBlock = (
+    text: string,
+    start: number,
+    marginBoxes: { name: MarginBoxName; declarations: Declaration[] }[],
+): number =>
+{
+    const block = readMarginBox(text, start);
+    if(block?.box) { marginBoxes.push(block.box); }
+    return block ? block.next : start + 1;
+};
+
 export const parsePageBody = (body: string): ParsedPageBody =>
 {
     const text = stripComments(body);
     const declarations: Declaration[] = [];
     const marginBoxes: { name: MarginBoxName; declarations: Declaration[] }[] = [];
     let i = 0;
-    const length = text.length;
-    while(i < length)
+    while(i < text.length)
     {
-        while(i < length && /[\s;]/.test(text[i])) { i++; }
-        if(i >= length) { break; }
-
+        i = skipPageTrivia(text, i);
+        if(i >= text.length) { break; }
         if(text[i] === "@")
         {
-            let j = i + 1;
-            while(j < length && /[a-zA-Z0-9_-]/.test(text[j])) { j++; }
-            const name = text.slice(i + 1, j).toLowerCase();
-            const scan = scanPrelude(text, j);
-            if(scan.terminator === "{")
-            {
-                const blockEnd = findBlockEnd(text, scan.end);
-                const inner = text.slice(scan.end + 1, blockEnd);
-                i = blockEnd < length ? blockEnd + 1 : length;
-                if(MARGIN_BOX_SET.has(name))
-                {
-                    marginBoxes.push({ name: name as MarginBoxName, declarations: parseDeclarations(inner) });
-                }
-                continue;
-            }
-            i = Math.max(scan.end + 1, i + 1);
+            i = consumeMarginBoxBlock(text, i, marginBoxes);
             continue;
         }
-
-        // plain declaration until the next top-level semicolon
-        const start = i;
-        let quote = "";
-        let parens = 0;
-        while(i < length)
-        {
-            const ch = text[i];
-            if(quote)
-            {
-                if(ch === "\\") { i += 2; continue; }
-                if(ch === quote) { quote = ""; }
-                i++;
-                continue;
-            }
-            if(ch === '"' || ch === "'") { quote = ch; i++; continue; }
-            if(ch === "(") { parens++; i++; continue; }
-            if(ch === ")") { parens = Math.max(0, parens - 1); i++; continue; }
-            if(ch === ";" && parens === 0) { break; }
-            i++;
-        }
-        parseDeclarationChunk(text.slice(start, i), declarations);
-        if(i < length && text[i] === ";") { i++; }
+        const end = scanDeclarationEnd(text, i);
+        parseDeclarationChunk(text.slice(i, end), declarations);
+        i = end + 1;
     }
     return { declarations, marginBoxes };
+};
+
+const skipPageTrivia = (text: string, start: number): number =>
+{
+    let i = skipTrivia(text, start);
+    while(i < text.length && text[i] === ";") { i = skipTrivia(text, i + 1); }
+    return i;
 };
