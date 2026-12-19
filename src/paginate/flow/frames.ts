@@ -100,8 +100,13 @@ const openFrameClone = (frames: Frame[], depth: number): void =>
 {
     const frame = frames[depth];
     const sourceEl = frame.source as Element;
-    const clone = sourceEl.cloneNode(false) as Element;
+    const clone = sourceEl.cloneNode(false) as HTMLElement;
     clone.classList.add("webprint-split-from");
+    if(frame.fixedHeight !== undefined)
+    {
+        clone.style.height = `${frame.fixedHeight}px`;
+        clone.style.columnFill = "auto";
+    }
     const tag = sourceEl.tagName.toUpperCase();
     if(tag === "OL") { clone.setAttribute("start", String(olStartFor(frame, sourceEl))); }
     if(tag === "TABLE" && !hasTheadFrame(frames, depth)) { appendTableParts(clone, sourceEl); }

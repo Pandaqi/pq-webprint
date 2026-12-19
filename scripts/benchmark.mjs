@@ -277,6 +277,9 @@ const sizes = {
     pqGlobal: readFileSync(bundlePath).length,
     pqPaginate: await minifiedBundleBytes("src/paginate/index.ts"),
     pqPdf: await minifiedBundleBytes("src/pdf/index.ts"),
+    pqReader: await minifiedBundleBytes("src/reader/index.ts"),
+    pqEpub: await minifiedBundleBytes("src/epub/index.ts"),
+    pqMarkup: await minifiedBundleBytes("src/markup/index.ts"),
     pagedjs: readFileSync(pagedPath).length,
     jspdfUmd: readFileSync(jspdfPath).length,
 };
@@ -329,9 +332,12 @@ const report = `# Benchmarks
 | pq-webprint paginate lane (minified ESM) | ${sizes.pqPaginate} | ${kb(sizes.pqPaginate)} |
 | Paged.js 0.4.3 polyfill | ${sizes.pagedjs} | ${kb(sizes.pagedjs)} |
 | pq-webprint PDF lane (minified ESM) | ${sizes.pqPdf} | ${kb(sizes.pqPdf)} |
+| pq-webprint reader (minified ESM) | ${sizes.pqReader} | ${kb(sizes.pqReader)} |
+| pq-webprint EPUB (minified ESM) | ${sizes.pqEpub} | ${kb(sizes.pqEpub)} |
+| pq-webprint markup (minified ESM) | ${sizes.pqMarkup} | ${kb(sizes.pqMarkup)} |
 | jsPDF 4.2.1 UMD min | ${sizes.jspdfUmd} | ${kb(sizes.jspdfUmd)} |
 | jsPDF 4.2.1 ESM min | ${sizes.jspdfEsm} | ${kb(sizes.jspdfEsm)} |
-| pq-webprint global bundle (both lanes) | ${sizes.pqGlobal} | ${kb(sizes.pqGlobal)} |
+| pq-webprint global bundle (all modules) | ${sizes.pqGlobal} | ${kb(sizes.pqGlobal)} |
 
 ## Pagination
 

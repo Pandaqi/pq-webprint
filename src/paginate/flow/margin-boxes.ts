@@ -21,6 +21,7 @@ const writeMarginBox = (
     marginName: MarginBoxName,
     total: number,
     resolveString: (page: PageState, name: string, policy: StringPolicy) => string,
+    targetCounters?: (target: string, name: string) => string | undefined,
 ): void =>
 {
     const declarations = page.box.marginBoxes[marginName];
@@ -33,6 +34,7 @@ const writeMarginBox = (
         page: page.number,
         pages: total,
         strings: (name, policy) => resolveString(page, name, policy),
+        targetCounters,
     });
     element.textContent = text;
     if(text) { element.classList.add("webprint-has-content"); }
@@ -41,6 +43,7 @@ const writeMarginBox = (
 export const finalizePageMarginBoxes = (
     pages: PageState[],
     resolveString: (page: PageState, name: string, policy: StringPolicy) => string,
+    targetCounters?: (target: string, name: string) => string | undefined,
 ): void =>
 {
     const total = pages.length;
@@ -48,7 +51,7 @@ export const finalizePageMarginBoxes = (
     {
         for(const marginName of MARGIN_BOX_NAMES)
         {
-            writeMarginBox(page, marginName, total, resolveString);
+            writeMarginBox(page, marginName, total, resolveString, targetCounters);
         }
     }
 };

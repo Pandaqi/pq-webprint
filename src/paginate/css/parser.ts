@@ -304,11 +304,13 @@ export interface ParsedPageBody
 {
     declarations: Declaration[];
     marginBoxes: { name: MarginBoxName; declarations: Declaration[] }[];
+    footnoteArea: Declaration[];
 }
 
 interface MarginBoxBlock
 {
     box: { name: MarginBoxName; declarations: Declaration[] } | null;
+    footnoteArea: Declaration[] | null;
     next: number;
 }
 
@@ -322,20 +324,23 @@ const readMarginBox = (text: string, start: number): MarginBoxBlock | null =>
     const blockEnd = findBlockEnd(text, scan.end);
     const inner = text.slice(scan.end + 1, blockEnd);
     const next = blockEnd < text.length ? blockEnd + 1 : text.length;
-    if(!MARGIN_BOX_SET.has(name)) { return { box: null, next }; }
+    if(name === "footnote") { return { box: null, footnoteArea: parseDeclarations(inner), next }; }
+    if(!MARGIN_BOX_SET.has(name)) { return { box: null, footnoteArea: null, next }; }
     const marginName = MARGIN_BOX_NAMES.find((entry) => entry === name);
-    if(!marginName) { return { box: null, next }; }
-    return { box: { name: marginName, declarations: parseDeclarations(inner) }, next };
+    if(!marginName) { return { box: null, footnoteArea: null, next }; }
+    return { box: { name: marginName, declarations: parseDeclarations(inner) }, footnoteArea: null, next };
 };
 
 const consumeMarginBoxBlock = (
     text: string,
     start: number,
     marginBoxes: { name: MarginBoxName; declarations: Declaration[] }[],
+    footnoteArea: Declaration[],
 ): number =>
 {
     const block = readMarginBox(text, start);
     if(block?.box) { marginBoxes.push(block.box); }
+    if(block?.footnoteArea) { footnoteArea.push(...block.footnoteArea); }
     return block ? block.next : start + 1;
 };
 
@@ -344,6 +349,7 @@ export const parsePageBody = (body: string): ParsedPageBody =>
     const text = stripComments(body);
     const declarations: Declaration[] = [];
     const marginBoxes: { name: MarginBoxName; declarations: Declaration[] }[] = [];
+    const footnoteArea: Declaration[] = [];
     let i = 0;
     while(i < text.length)
     {
@@ -351,14 +357,14 @@ export const parsePageBody = (body: string): ParsedPageBody =>
         if(i >= text.length) { break; }
         if(text[i] === "@")
         {
-            i = consumeMarginBoxBlock(text, i, marginBoxes);
+            i = consumeMarginBoxBlock(text, i, marginBoxes, footnoteArea);
             continue;
         }
         const end = scanDeclarationEnd(text, i);
         parseDeclarationChunk(text.slice(i, end), declarations);
         i = end + 1;
     }
-    return { declarations, marginBoxes };
+    return { declarations, marginBoxes, footnoteArea };
 };
 
 const skipPageTrivia = (text: string, start: number): number =>

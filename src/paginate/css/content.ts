@@ -8,7 +8,9 @@ export type ContentPart =
     | { type: "counter"; name: string; style?: string }
     | { type: "string"; name: string; policy: StringPolicy }
     | { type: "attr"; name: string }
-    | { type: "content"; which: string };
+    | { type: "content"; which: string }
+    | { type: "target-counter"; target: string; name: string; style?: string }
+    | { type: "leader"; value: string };
 
 export interface ContentElement
 {
@@ -22,6 +24,8 @@ export interface ContentEnv
     pages: number;
     strings: (name: string, policy: StringPolicy) => string;
     element?: ContentElement | null;
+    counters?: Record<string, number>;
+    targetCounters?: (target: string, name: string) => string | undefined;
 }
 
 interface Token
@@ -143,6 +147,19 @@ const functionPart = (token: Token): ContentPart | null =>
     {
         return { type: "content", which: args[0] ? cleanName(args[0]).toLowerCase() : "text" };
     }
+    if(token.value === "target-counter" && args.length > 0)
+    {
+        return {
+            type: "target-counter",
+            target: cleanName(args[0]),
+            name: cleanName(args[1] ?? "page"),
+            style: args[2] ? cleanName(args[2]) : undefined,
+        };
+    }
+    if(token.value === "leader")
+    {
+        return { type: "leader", value: args[0] ? cleanName(args[0]) : ". " };
+    }
     return null;
 };
 
@@ -218,6 +235,8 @@ const evaluateCounter = (part: ContentPart & { type: "counter" }, env: ContentEn
 {
     if(part.name === "page") { return formatCounter(env.page, part.style); }
     if(part.name === "pages") { return formatCounter(env.pages, part.style); }
+    const custom = env.counters?.[part.name];
+    if(custom !== undefined) { return formatCounter(custom, part.style); }
     return "";
 };
 
@@ -233,6 +252,8 @@ export const evaluateContent = (parts: ContentPart[], env: ContentEnv): string =
             case "string": out += env.strings(part.name, part.policy); break;
             case "attr": out += env.element?.getAttribute(part.name) ?? ""; break;
             case "content": out += elementText(env.element); break;
+            case "target-counter": out += env.targetCounters?.(part.target, part.name) ?? ""; break;
+            case "leader": out += part.value; break;
         }
     }
     return out;

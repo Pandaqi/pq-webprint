@@ -1,19 +1,54 @@
 # PQ Webprint
 
-Two small print tools in one package: paginate HTML for print, and build PDFs from canvases.
+**The problem?** Turning web content into a beautiful book version (PDF, EPUB, READER).
 
-- Zero runtime dependencies.
-- TypeScript types included.
-- Tree-shakeable subpath imports and one standalone browser file.
-- One shared core for units, paper sizes, bytes and downloads.
+**The solution?** This framework ;)
 
-## Install
+Small, friendly tools for online reading, PDF export, and EPUB export. All in one zero-dependency package.
 
-```sh
-bun add @pandaqi/pq-webprint
-# or
-npm install @pandaqi/pq-webprint
-```
+Use two supported paths.
+
+- **Paginate**: turn HTML + paged-media CSS into a printable file, properly formatted.
+- **Code**: turn JS + raw code/data into a printable file, properly formatted. 
+
+Pick from three supported output formats.
+
+- **PDF**: images, vectors, text, fonts, forms, links, outlines and encryption.
+- **EPUB**: as a reflowable book or a fixed-layout picture book.
+- **READER**: a mountable, accessible reader to put on any web page. Make reading text, Markdown, HTML, or a URL feel as nice as using an expensive ereader.
+
+And enjoy the benefits of a clean coding architecture.
+
+- **TypeScript**: fully typed, type safety, static checks guarantee functionality.
+- **Tree-Shakeable**: anything you don't use is _not bundled with your code_.
+- **Use However You Want:** Import modules or include a `<script>` tag with one standalone browser file.
+
+## Why?
+
+For years, my websites (such as [Pandaqi](https://pandaqi.com) and [The Saga Of Life](https://thesagaoflife.com)) allowed users to ...
+
+* Generate board game material on the fly ( = export high-resolution, complex PDFs).
+* Read interactive rulebooks, and print them ( = turn that rulebook into a high-quality PDF with page numbers and more)
+* Turn my free online fantasy short stories into a printable format. (I also used this system myself to create their PDF/ebook versions to sell in stores.)
+
+I used `Paged.js` and `jsPDF` for this. They were the best (or only) thing many many years ago. 
+
+But ... I was never satisfied! In general, sure, but now I'm specifically talking about being dissatisfied with having to use these dependencies.
+
+* **They are quite large.** That's especially wasteful if you only use a tiny subset of PDF features, like my game material did.
+* **They are quite slow.** Generating a PDF on Pandaqi could sometimes take up to a minute, and I always had the strong feeling that was absolutely not supposed to be the case.
+* **They can be hard to use and unreliable.** Especially `Paged.js` has all sorts of weird undocumented behavior that made it very hard to connect to my own systems. Because they lacked types or complete documentation, I was constantly left guessing what on earth was going on.
+
+So I wrote a plan for what I needed, based on my experience and my other frameworks that had to use it. I've been using `Paged.js` to turn my books (written in Markdown) into PDFs for 5+ years now, so I had a long list of things to change. I asked AI coding agents to challenge the plan, improve it, and then build it.
+
+This framework is the end result!
+
+* It's about 3x faster than the originals. 
+* It's about 10x smaller. 
+* It supports EPUB and other features the originals never did.
+* All the features I was missing, or found extremely unreliable/hard to use, have been changed into something I find preferable.
+
+This is not a slight against Paged and jsPDF. I am glad they exist, otherwise my old projects would not have been able to exist, and this framework would've taken far longer to figure out. I'm just explaining why I made it!
 
 ## Print a page
 
@@ -26,19 +61,27 @@ await printPaged({
 });
 ```
 
-`printPaged` paginates with the page's own CSS, waits for fonts and images, opens the print dialog, and cleans up after printing.
+The async `printPaged` function,
 
-Use `paginate({ content, css })` to get the paged output without opening the print dialog. It returns `{ root, pages, pageCount, width, height, destroy() }`.
+* Paginates with the page's own CSS.
+* Waits for fonts and images
+* Opens the print dialog
+* And cleans up after printing.
 
-## Build a PDF from canvases
+Use `paginate({ content, css })` to get the paged output without printing. It returns `{ root, pages, pageCount, width, height, destroy() }`.
+
+Paged CSS includes many features from the specification like: named pages, margin boxes, running strings, footnotes, multi-column flow, flex/grid row handling, `:nth()` selectors, bleed and crop marks, `@import`, and cross-references.
+
+## Build a PDF
+
+`CanvasPdfBuilder` is the quick path for full-page images. This is all that I needed for my Pandaqi website: stamp the final canvases with high-resolution material onto empty PDF pages. So it became a first-class highway to success!
 
 ```ts
 import { CanvasPdfBuilder } from "@pandaqi/pq-webprint/pdf";
 
 const pdf = new CanvasPdfBuilder({
-    pageWidth: 8.27,
-    pageHeight: 11.69,
-    unit: "in",
+    preset: "a4",
+    orientation: "portrait",
 });
 
 await pdf.addCanvas(cardCanvas);
@@ -46,11 +89,68 @@ await pdf.addImage(backCanvas, "card-back");
 await pdf.download("My Cards");
 ```
 
-- `CanvasPdfBuilder` turns canvases and images into one full-page image per page.
-- `PdfDocument` is the DOM-free core underneath: pages, images, metadata and PDF bytes.
-- Full-page images use native JPEG, lossless Flate, or raw RGB.
+Underneath, `PdfDocument` is a small DOM-free PDF writer with vector paths, standard fonts, TrueType embedding, PNG alpha, templates, links, bookmarks, attachments, JavaScript, AcroForm fields and RC4 encryption.
+
+```ts
+import { PdfDocument } from "@pandaqi/pq-webprint/pdf";
+
+const doc = new PdfDocument({ title: "Handout" });
+const page = doc.addPage({ preset: "a5" });
+page.circle(60, 60, 24);
+page.fill();
+page.drawText("Hello!", { x: 24, y: 110, font: "Helvetica-Bold", size: 18 });
+const bytes = doc.toBytes();
+```
+
+## Build an EPUB
+
+There are two types: reflowable and fixed. 
+
+**Reflowable** is the default. Behind the scenes, ebooks are just web pages that use CSS for styling and automatically adapt to ereaders. That is easy to support when your book is mostly text, and often what you want.
+
+**Fixed** is useful when you have a complicated layout, such as a picture book, and need to ensure everything is exactly in the right place.
+
+```ts
+import { buildReflowableEpub } from "@pandaqi/pq-webprint/epub";
+
+const bytes = await buildReflowableEpub({
+    title: "My Book",
+    author: "Pandaqi",
+    chapters: [
+        { title: "One", markdown: "# First chapter\n\nHello reader." },
+        { title: "Two", html: "<p>A second chapter.</p>" },
+    ],
+});
+```
+
+Need exact page layouts? `buildFixedLayoutEpub({ title, pageWidth, pageHeight, pages })` packs image or HTML pages into a pre-paginated EPUB.
+
+
+## Mount a reader
+
+This is nothing fancy. I just wanted a proper "reader" you could mount into any website and that made reading these stories a joy. As similar to reading a book as it could be.
+
+```ts
+import { mountReader } from "@pandaqi/pq-webprint/reader";
+
+const reader = mountReader({
+    target: "#story",
+    source: "# Chapter One\n\nOnce upon a time...",
+    format: "markdown",
+    title: "My Story",
+    theme: "auto",
+    persistKey: "my-story",
+});
+```
+
+The reader renders in shadow DOM with a table of contents, keyboard navigation, themes, progress tracking and optional saved position. 
+
+The function `defineReaderElement()` gives you a `<pq-reader>` custom element.
+
 
 ## Browser script
+
+In case you don't want to import the library. Just include the `.js` script and use the global it exposes to do what you need.
 
 ```html
 <script src="https://unpkg.com/@pandaqi/pq-webprint/dist/pq-webprint.global.js"></script>
@@ -63,11 +163,14 @@ await pdf.download("My Cards");
 
 | Import | What it gives you |
 | --- | --- |
-| `@pandaqi/pq-webprint` | Both lanes |
+| `@pandaqi/pq-webprint` | Paginate + PDF lanes |
 | `@pandaqi/pq-webprint/paginate` | Pagination, printing, style collection |
 | `@pandaqi/pq-webprint/paginate/css` | CSS parser and page/content helpers |
-| `@pandaqi/pq-webprint/pdf` | PDF writer, canvas builder, encoders |
-| `@pandaqi/pq-webprint/global` | Same API without touching `globalThis` |
+| `@pandaqi/pq-webprint/pdf` | PDF writer, canvas builder, fonts, forms, encryption, encoders |
+| `@pandaqi/pq-webprint/reader` | `mountReader`, `defineReaderElement` |
+| `@pandaqi/pq-webprint/epub` | Reflowable and fixed-layout EPUB builders |
+| `@pandaqi/pq-webprint/markup` | HTML sanitizer and text/Markdown converters |
+| `@pandaqi/pq-webprint/global` | Same full API without touching `globalThis` |
 
 ## Learn more
 
@@ -85,8 +188,6 @@ bun run typecheck
 bun run build
 bun run test              # unit tests
 bun run test:browser      # real Chrome checks (build first)
-bun run test:planned      # RED unit tests for roadmap features (expected to fail now)
-bun run test:planned:browser  # RED browser tests for roadmap layout features
 bun run benchmark         # measure against Paged.js and jsPDF
 bun run docs:build
 ```

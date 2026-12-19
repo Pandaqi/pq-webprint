@@ -1,4 +1,6 @@
-import { deflateZlib } from "./compress";
+import { storedZlibBytes, deflateZlib } from "../shared/zlib";
+
+export { storedZlibBytes, deflateZlib };
 
 export type EncodedImageFormat = "jpeg" | "raw" | "flate";
 
@@ -55,7 +57,7 @@ export const applyPngUpFilter = (rgb: Uint8Array, width: number, height: number)
     {
         const rowIn = y * rowBytes;
         const rowOut = y * (rowBytes + 1);
-        out[rowOut] = 2; 
+        out[rowOut] = 2;
         if(y === 0)
         {
             out.set(rgb.subarray(rowIn, rowIn + rowBytes), rowOut + 1);

@@ -1,12 +1,15 @@
 # PQ Webprint documentation
 
-One package, two independent lanes, and a small shared core:
+One zero-dependency package with small pieces you can import separately:
 
 - **Paginate lane** — turns HTML into fixed-size `.webprint-page` elements and prints them.
-- **PDF lane** — writes PDF bytes from full-page canvas/image documents; no DOM needed for byte writing.
-- **Shared core** — units, paper sizes, byte helpers and browser downloads.
+- **PDF lane** — writes PDF bytes directly; the core is DOM-free.
+- **Reader** — mounts text, Markdown, HTML or a URL in a clean reading widget.
+- **EPUB** — packs reflowable books or fixed-layout pages into EPUB 3 archives.
+- **Markup** — shared sanitizer and text/Markdown converters used by the reader and EPUB.
+- **Shared core** — units, paper sizes, bytes, ZIP/XML, compression and downloads.
 
-The lanes do not import each other. See [architecture](https://github.com/Pandaqi/pq-webprint/blob/main/docs/architecture.md) for why, and [ROADMAP.md](ROADMAP.md) for what comes next.
+The lanes do not import each other. See [architecture](https://github.com/Pandaqi/pq-webprint/blob/main/docs/architecture.md) for the layer map.
 
 ## Install
 
@@ -14,7 +17,7 @@ The lanes do not import each other. See [architecture](https://github.com/Pandaq
 bun add @pandaqi/pq-webprint
 ```
 
-Use subpath imports in real projects so unused lanes stay out of your bundle.
+Use subpath imports in real projects so unused pieces stay out of your bundle.
 
 ## Paginate lane
 
@@ -35,7 +38,7 @@ await printPaged({
 
 ### `paginate(options)`
 
-Returns `{ root, pages, pageCount, width, height, destroy() }`.
+Returns `{ root, pages, pageCount, width, height, destroy() }`. `width` and `height` include bleed when a page uses it.
 
 | Option | Meaning |
 | --- | --- |
@@ -55,13 +58,16 @@ Returns `{ root, pages, pageCount, width, height, destroy() }`.
 .webprint-output
   .webprint-pages
     .webprint-page
+      .webprint-marks (optional crop/cross marks)
       .webprint-pagebox
         .webprint-margin.webprint-margin-top-left (16 margin boxes)
         .webprint-content
           .webprint-flow
+          .webprint-footnote-area
 ```
 
 - Pagination is synchronous DOM measurement; it works in background tabs.
+- `.webprint-page` includes the bleed area when `bleed` is set; `.webprint-pagebox` sits at the bleed offset.
 - `destroy()` removes the output and all `style[data-webprint-style]` nodes.
 - A live source element is moved during pagination and put back afterwards.
 - `isolate` hides other content while keeping the output and its mount ancestors visible.
@@ -74,6 +80,7 @@ Returns `{ root, pages, pageCount, width, height, destroy() }`.
 - When omitted, `collectStyles(document)` reads `<style>` and `<link rel="stylesheet">` in order.
 - Styles marked `data-webprint` or `data-webprint-style`, and alternate stylesheets, are skipped.
 - Linked sheets are fetched; relative `url(...)` values are made absolute.
+- `@import` rules are fetched and inlined recursively, with cycle protection, media wrapping and the fetch cache.
 - A failed stylesheet logs a warning and is skipped.
 - `loadStyleSheets(...)` returns resolved `{ css, baseUrl, source? }` sheets.
 
@@ -82,8 +89,8 @@ Returns `{ root, pages, pageCount, width, height, destroy() }`.
 - `@page` blocks are parsed by the engine and removed from injected CSS.
 - `@media print` blocks stay for real printing and get a scoped copy for the on-screen preview and measurement.
 - Scoped selectors start with `.webprint-output`; `html`, `:root` and `body` map onto the output root, which mirrors body classes.
-- Screen and conditional media stay as written.
-- `@charset` and `@import` are skipped in the injected copy. `@font-face` and `@keyframes` stay.
+- Screen and conditional media stay as written. `@import` is already inlined before processing.
+- `@charset` is skipped in the injected copy. `@font-face` and `@keyframes` stay.
 - Top-level `@supports`, `@layer` and `@container` blocks stay as written. Inside `@media print`, their inner rules get scoped preview copies.
 - Engine, CSS and geometry styles use `data-webprint-style="engine"`, `"css"` and `"geometry"`.
 
@@ -91,12 +98,16 @@ Returns `{ root, pages, pageCount, width, height, destroy() }`.
 
 **Page rules**
 
-- `@page`, named pages, `:first`, `:left`, `:right`, `:blank`.
+- `@page` with named pages, `:first`, `:left`, `:right`, `:blank` and `:nth()` (numbers, `odd`, `even`, `An+B`, negative formulas).
 - `size`: A3–A6, B4/B5, JIS-B4/B5, letter, legal, ledger; explicit lengths in `mm`, `cm`, `in`, `pt`, `pc`, `px`, `q`; `portrait`/`landscape`.
 - `margin` shorthand and longhands; percentages resolve against page size; oversized margins clamp to 80%.
+- `bleed` and `marks`: bleed adds outer page size and offsets the page box; `marks: crop cross` renders corner crop marks and edge cross marks. Print geometry CSS includes the bleed area.
 - All 16 margin boxes; declarations become inline styles except `content`.
-- Margin content: strings, `counter(page)`, `counter(pages)` (decimal, lower/upper roman, lower/upper alpha), `string(name [, first|start|last|first-except])`, `open-quote`, `close-quote`, `none`/`normal`.
+- Margin content: strings, `counter(page)`, `counter(pages)` (decimal, lower/upper roman, lower/upper alpha), `string(name [, first|start|last|first-except])`, `target-counter("#id", page)`, `leader(". ")`, `open-quote`, `close-quote`, `none`/`normal`.
+- `target-counter()` resolves element ids after pagination using an id-to-page map; missing targets render as empty text.
+- Custom counters read from `ContentEnv.counters` when using `evaluateContent` directly; built-in `page` and `pages` stay available.
 - Named pages come from a matching `page` rule or the computed `page` property. A name change starts a new page.
+- `@page { @footnote { ... } }` declarations apply to each page's footnote area.
 
 **Flow and breaks**
 
@@ -112,6 +123,25 @@ Returns `{ root, pages, pageCount, width, height, destroy() }`.
 - Table rows are unbreakable.
 - Replaced elements (images, SVG, etc.) move whole instead of splitting.
 
+**Footnotes**
+
+```css
+.footnote { float: footnote; }
+@page { @footnote { border-top: 1px solid black; padding-top: 4px; } }
+```
+
+- Elements matching a `float: footnote` rule leave normal flow and become `.webprint-footnote` notes inside `.webprint-footnote-area`.
+- Each note gets a numbered `.webprint-footnote-call` marker at its source position.
+- The footnote area reserves space in the page flow, so body text ends above it.
+- Notes are numbered in order. A note that does not fit splits at a word boundary, and the rest continues in the footnote area of a new continuation page (`.webprint-footnote-continued`).
+- The footnote area inherits `@page { @footnote { ... } }` styles.
+
+**Multi-column, flex and grid**
+
+- `column-count` / `column-gap` flow into fixed-height columns; text splits at a measured range boundary and continues on the next page or column.
+- Flex rows that do not fit move whole items to the next page instead of overflowing the content box.
+- Grid layouts split by computed row tracks into per-page grid clones, keeping rows within the content height.
+
 **Running strings**
 
 ```css
@@ -123,16 +153,11 @@ h2 { string-set: chapter content(text); }
 - `string-set` supports strings, `attr(name)`, `content()`/`content(text)`, and comma-separated assignments.
 - Policies: `first` (default), `start`, `last`, `first-except`.
 
-### Not yet supported
+**Limits**
 
-These have RED planned tests or roadmap entries:
-
-- Multi-column flow, splitting inside flex/grid rows.
-- Footnotes and endnotes.
-- `target-counter()`, `leader()`, and PDF outlines.
-- `:nth()` page selectors, `@page` bleed/marks.
-- Custom `counter-reset` / `counter-increment` (non-built-in counters).
-- `@import` resolution in collected CSS.
+- Page floats beyond footnotes and running elements beyond `string-set`/margin boxes are not covered.
+- Arbitrary CSS grid fragmentation inside a single cell is not attempted; rows move as whole tracks.
+- `leader()` inserts its fill token; it does not yet fill the remaining margin-box width dynamically.
 
 ## CSS module
 
@@ -146,39 +171,237 @@ import {
 } from "@pandaqi/pq-webprint/paginate/css";
 ```
 
-The parser exports rules, declarations, media helpers, page selectors, content/string-set evaluation, URL rewriting and scoping helpers for custom tooling.
+The module also exports media helpers, page selector/preset helpers, `buildPrintGeometryCss`, `processStyleSheets`, scoping helpers, URL rewriting, content/string-set evaluation and parsers for custom tooling. The paginate entry also re-exports the CSS helpers.
+
+## Reader
+
+```ts
+import { mountReader, defineReaderElement } from "@pandaqi/pq-webprint/reader";
+```
+
+### `mountReader(options)`
+
+```ts
+const reader = mountReader({
+    target: "#story",
+    source: "# Chapter One\n\nOnce upon a time...",
+    format: "markdown",
+    title: "My Story",
+    author: "Pandaqi",
+    theme: "auto",
+    persistKey: "my-story",
+});
+```
+
+| Option | Meaning |
+| --- | --- |
+| `target` | Element or selector that hosts the reader. |
+| `source` | String, existing Element, URL, or `{ text }`, `{ markdown }`, `{ html }` with optional title/author. |
+| `format` | `"auto"`, `"text"`, `"markdown"` or `"html"`. |
+| `title`, `author`, `cover` | Header text and optional cover image URL. |
+| `theme` | `"auto"` (default), `"light"`, `"dark"` or `"sepia"`. |
+| `fontSize` | Base reading size in pixels. |
+| `controls` | Show header/footer controls. Default `true`. |
+| `progress` | `"scroll"` (default), `"pages"`, `"both"` or `"none"`. |
+| `persistKey` | Optional `localStorage` key for theme and active section. |
+| `height` | CSS height for the reader host (default max-height `85vh`). |
+| `onProgress`, `onSection` | Callbacks for progress changes and active section changes. |
+
+Sources:
+
+- Strings: `format: "auto"` detects Markdown or HTML; otherwise plain text becomes paragraphs with line breaks and indented code blocks.
+- Elements: the element's sanitized inner HTML is used and a title is taken from its first `h1`/`h2`.
+- URL strings: loaded with `fetch` and converted using the requested format (Markdown URLs infer Markdown).
+- Active content is sanitized: scripts, event handlers, unsafe URLs and dangerous styles are removed.
+
+Behavior:
+
+- Shadow DOM isolates reader styles from the host page.
+- Headings (`h1`–`h3`) become sections with stable ids and TOC entries; if there are no headings the whole text is one "Start" section.
+- Prev/next buttons, footer actions, TOC links and keyboard keys (`ArrowLeft`/`PageUp`, `ArrowRight`/`PageDown`/space, `Home`, `End`) move between sections.
+- Progress bar, section counter and read-time estimate update as you read.
+- Persisted state restores the active section and theme when storage is available; blocked storage degrades silently.
+- Print styles hide controls and expand the content.
+
+Returns `{ root, host, shadow, destroy(), setSource(source, format?), goTo(target), next(), previous(), getProgress(), setTheme(theme), getSections() }`.
+
+- `goTo` accepts a section id (with or without `#`), a CSS selector inside the content, or a section index / progress fraction.
+- `setSource` replaces content and rebuilds the TOC.
+- `destroy()` removes the host and listeners.
+
+### `<pq-reader>` element
+
+```ts
+defineReaderElement();
+defineReaderElement("my-reader");
+```
+
+Attributes: `source`, `format`, `title`, `author`, `cover`, `theme`, `font-size`, `controls="false"`, `progress`, `persist-key`, `height`. When `source` is absent, the element's text content is used as the source.
+
+## EPUB
+
+```ts
+import { buildReflowableEpub, buildFixedLayoutEpub } from "@pandaqi/pq-webprint/epub";
+```
+
+Both builders return `Promise<Uint8Array>` with a deterministic ZIP:
+
+- `mimetype` is the first local entry, stored uncompressed as `application/epub+zip`.
+- Includes `META-INF/container.xml`, `EPUB/package.opf`, `EPUB/nav.xhtml`, `EPUB/toc.ncx` and `EPUB/style.css`.
+- OPF uses EPUB 3 metadata, a stable modification date, spine order and manifest entries.
+- Fixed-layout OPF adds `rendition:layout` pre-paginated, viewport metadata and spread settings.
+
+### `buildReflowableEpub(options)`
+
+```ts
+const bytes = await buildReflowableEpub({
+    title: "My Book",
+    author: "Pandaqi",
+    language: "en",
+    chapters: [
+        { title: "One", markdown: "# Opening\n\nHello **world**." },
+        { title: "Two", html: "<p>Safe markup <script>bad()</script></p>" },
+        { title: "Three", text: "Plain paragraphs" },
+    ],
+    css: "body { font-family: serif; }",
+    coverImage: pngBytes,
+});
+```
+
+- Required: `title` (non-empty) and at least one chapter in `chapters`.
+- Chapter fields: `title?`, plus one of `html`, `markdown`, `text` or `content`.
+- HTML is sanitized; Markdown and text use the shared adapters. A default chapter heading is added unless the content already has an `h1`.
+- Chapters become `EPUB/chapter-1.xhtml`, ... with heading ids (where present) linked in the nested nav.
+- `coverImage` accepts PNG/JPEG bytes or `{ data, mediaType? }`; adds a cover page and `cover-image` manifest property.
+- `metadata` adds extra `<meta>` entries; `language` defaults to `en`; `identifier` defaults to a stable UUID-like urn from the title.
+
+### `buildFixedLayoutEpub(options)`
+
+```ts
+const bytes = await buildFixedLayoutEpub({
+    title: "Picture Book",
+    pageWidth: 800,
+    pageHeight: 1200,
+    pages: [
+        { image: pageOnePng, alt: "Page one" },
+        { html: "<p>Text page</p>", alt: "Page two", spread: "left" },
+    ],
+});
+```
+
+- Required: non-empty `title`, positive `pageWidth`/`pageHeight`, at least one page.
+- Page fields: `image` (PNG/JPEG bytes or `{ data, mediaType? }`), or `html`, `markdown` or `text`; optional `alt` and `spread` (`"left"`, `"right"`, `"none"`).
+- Image pages embed images under `EPUB/images/page-N.ext` and render a full-page image; HTML pages render sanitized content inside `.webprint-fixed-page`.
+- Each page becomes `EPUB/page-N.xhtml` with a viewport meta tag matching the page size.
+- `spread` on the book (`"auto"`, `"none"`, `"landscape"`, `"portrait"`, `"both"`) controls OPF spread metadata; page spread hints add `page-spread-left`/`page-spread-right` spine properties.
+
+### Packaging helpers
+
+- `containerXml()`, `packageOpf(options)`, `navXhtml(title, language, entries)`, `tocNcx(options)`, `xhtmlPage(options)`, `toXhtmlFragment(html)`.
+- `defaultIdentifier(title)`, `detectImageMedia(bytes)` (PNG/JPEG only), `buildEpubZip` internals via shared ZIP helpers.
+
+## Markup
+
+```ts
+import { sanitizeHtml, markdownToHtml, textToHtml, toSafeHtml, detectContentFormat, sanitizeUrl } from "@pandaqi/pq-webprint/markup";
+```
+
+- `sanitizeHtml(html)` keeps safe structural/formatting tags and attributes, strips dangerous tags (`script`, `style`, `iframe`, `object`, `form`, `svg`, `math`, ...), event handlers, `javascript:`/`vbscript:`/unsafe data URLs and unsafe CSS.
+- `sanitizeUrl(raw, image?)` allows relative paths, `#fragment`, `http(s)`, and for links `mailto`/`tel`; images may use `data:image/png|jpeg|gif|webp;base64,...`.
+- `escapeHtmlText` and `escapeHtmlAttribute` escape text/attributes without breaking existing entities in attributes.
+- `textToHtml` turns blank-line blocks into paragraphs with `<br>` line breaks; indented blocks become `<pre><code>`.
+- `markdownToHtml` supports headings, paragraphs, emphasis/strong/del, inline code, fenced code blocks, links, images, blockquotes, ordered/unordered nested lists, horizontal rules and footnotes. Raw HTML is escaped and link/image URLs are sanitized.
+- `detectContentFormat`, `toSafeHtml(source, format)` handle strings or `{ text, markdown, html }` objects.
 
 ## PDF lane
 
 ```ts
-import { PdfDocument, CanvasPdfBuilder } from "@pandaqi/pq-webprint/pdf";
+import { PdfDocument, CanvasPdfBuilder, pdfPagePreset } from "@pandaqi/pq-webprint/pdf";
 ```
+
+The PDF core is DOM-free and writes PDF 1.4 without runtime dependencies or bundled font files.
 
 ### `PdfDocument`
 
-DOM-free PDF 1.4 writer for image pages:
-
 ```ts
-const doc = new PdfDocument({ title: "Cards", author: "Pandaqi" });
-const image = await encodeRgbLossless(rgbBytes, width, height);
-doc.addImagePage(image, { width: 210, height: 297, unit: "mm" });
+const doc = new PdfDocument({ title: "Handout", author: "Pandaqi" });
+const page = doc.addPage({ preset: "a5", orientation: "portrait" });
+page.circle(60, 60, 24);
+page.fill();
+page.drawText("Hello!", { x: 24, y: 110, font: "Helvetica-Bold", size: 18 });
 const bytes = doc.toBytes();
 const blob = doc.toBlob();
 ```
 
-- Units: `pt` (default), `in`, `mm`, `px`.
-- Images: JPEG passthrough (`/DCTDecode`), lossless RGB (`/FlateDecode` with PNG Up predictor), raw RGB, and `DeviceRGB` or `DeviceGray` color spaces.
-- Images dedupe by optional `key`; images never placed are left out.
-- `page.drawImage(handle, { x?, y?, width?, height? })` places top-left at `(x, y)` in points; defaults fill the page with no offset.
-- Metadata supports ASCII or UTF-16BE strings, with `/Producer (pq-webprint)` by default.
-- Output includes header, catalog, page tree, info, image XObjects, content streams, xref and trailer.
+**Pages and units**
+
+- `addPage({ width, height, unit?, preset?, orientation? })`; units: `pt` (default), `in`, `mm`, `px`.
+- `pdfPagePreset(name, orientation)` returns `{ width, height, unit: "pt" }` from shared paper sizes (A3–A6, B4/B5, JIS-B4/B5, letter, legal, ledger).
+- Page placement coordinates are top-left based in points; image/template placement defaults fill the page.
+- `addImagePage(image, pageOptions)` adds a page and fills it with an image.
+
+**Images, PNG and alpha**
+
+- Images: JPEG passthrough (`/DCTDecode`), lossless RGB (`/FlateDecode` with PNG predictor), raw RGB, `DeviceRGB`/`DeviceGray`.
+- `encodePng(rgba, width, height, { alpha?, background? })` writes PNG bytes.
+- `decodePng(bytes)` and `readPngSize(bytes)` are pure JS decoders supporting PNG color types 0/2/3/4/6, bit depths 1/2/4/8/16, Adam7 interlace and tRNS keys/alpha.
+- `addPng(pngBytes, { key?, alpha? })` decodes PNG bytes and embeds RGB plus `/SMask` when alpha is kept; `addPngAsync` falls back to browser decoding when needed.
+- `addImage(encoded, { key? })` accepts `{ width, height, format, data, decodeParms?, colorSpace?, softMask? }`; images dedupe by `key` and unused images are omitted.
+- `page.setAlpha(fill, stroke?)` creates `/ExtGState` entries and sets fill/stroke alpha for subsequent drawing; `save`/`restore` manage graphics state.
+
+**Vector drawing**
+
+- Paths: `moveTo`, `lineTo`, `curveTo`, `closePath`, `rect`, `roundedRect`, `circle`, `ellipse`.
+- Paint: `fill`, `fillAndStroke`, `stroke`, `clip` (`"nonzero"` or `"evenodd"`).
+- Styles: `setFillColor`, `setStrokeColor`, `setLineWidth`, `setLineCap`, `setLineJoin`, `setDash`.
+- Colors accept hex strings (`#rgb`/`#rrggbb`), `[r, g, b]` arrays, or numeric channels; unknown strings fall back to black. Colors emit DeviceRGB operators.
+
+**Text and fonts**
+
+- `page.drawText(text, { x?, y?, font?, size?, color?, align?, lineHeight?, maxWidth? })` returns `{ width, height, lines, font }`.
+- `doc.measureText(text, options)` measures width with the chosen font and size.
+- Standard 14 fonts: Helvetica, Helvetica-Bold, Helvetica-Oblique, Helvetica-BoldOblique, Times-Roman/Bold/Italic/BoldItalic, Courier/... plus Symbol and ZapfDingbats, WinAnsi encoded with built-in width tables.
+- `doc.addFont(ttfBytes, { name?, key? })` parses TrueType sfnt fonts (cmap format 4/12, head, hhea, maxp, hmtx, post, name, OS/2), embeds `/FontFile2` with zlib, maps glyph ids via Identity-H, writes `/W` widths, `/CIDToGIDMap /Identity` and a `/ToUnicode` CMap for text extraction. Fonts dedupe by `key`; CFF/OpenType fonts are rejected. Fonts are embedded whole (no subsetting).
+
+**Templates, links, outlines and annotations**
+
+- `doc.addTemplate(page)` returns a handle; `page.drawTemplate(handle, { x?, y?, width?, height?, fit?, opacity? })` draws it as a Form XObject scaled to the requested box (`fit`: `"fill"`, `"contain"`, `"cover"`).
+- `page.addLinkAnnotation({ x, y, width, height, target })` accepts `{ pageIndex, y? }` internal destinations or `{ url }` URI actions.
+- `doc.addOutline({ title, pageIndex, y?, level? })` builds a nested `/Outlines` tree; levels beyond the first nest under the previous item. Invalid page indexes throw when writing.
+
+**Attachments and JavaScript**
+
+- `doc.attachFile(fileName, data, { description?, mimeType?, created?, modified? })` embeds a Flate-compressed file stream with a Filespec and catalog `/Names /EmbeddedFiles` entry.
+- `doc.addJavaScript(name, script, { autoRun? })` adds a catalog `/Names /JavaScript` action; `autoRun: true` sets `/OpenAction` to the last auto-run script.
+
+**Forms**
+
+```ts
+page.addFormField({
+    type: "text", name: "fullName", x: 20, y: 20, width: 160, height: 24,
+    value: "Ada", required: true, maxLength: 80, tooltip: "Your name",
+});
+```
+
+- Types: `"text"`, `"checkbox"`, `"choice"`, `"radio"`, `"button"`, `"signature"`.
+- Options: `name`, `x`, `y`, `width`, `height`, `value`, `defaultValue`, `fontSize`, `multiline`, `readOnly`, `required`, `maxLength`, `options` (strings or `{ label, value }`), `editable`, `checked`, `exportValue`, `group`, `label`, `tooltip`.
+- Radio fields share a field group when they share `group` (or `name`). Set `checked: true` on one radio field to select it, and use `exportValue` (or a string `value`) to name its on state (default `On`).
+- Checkboxes use `checked: true` for the selected state. Checkbox and radio widgets get on-state and `/Off` appearance streams; unselected widgets use `/AS /Off`.
+- The writer emits an `/AcroForm` catalog entry, field dictionaries, widget annotations, `/Annots` entries on pages, a shared Helvetica font and per-widget appearance streams. Complex text layout inside appearances is intentionally simple.
+
+**Encryption and metadata**
+
+- `new PdfDocument(metadata, { encryption })` or `doc.setEncryption(options)`; `setEncryption(undefined)` disables it.
+- Options: `userPassword?`, `ownerPassword?`, `algorithm?: "rc4-40" | "rc4-128"` (default RC4-128), `permissions?: { print?, modify?, copy?, annotate?, fillForms?, accessibility?, assemble?, highQualityPrint? }` (all allowed unless set to `false`).
+- Standard Security handler (V1/R2 and V2/R3): owner/user values, permissions, deterministic file id, RC4-encrypted strings and streams, encrypted Info, attachments, JavaScript, forms, font strings and link targets. Uses RC4 for compatibility; AES is not implemented.
+- Metadata accepts ASCII or UTF-16BE strings with `/Producer (pq-webprint)` by default.
 
 ### `CanvasPdfBuilder`
 
 ```ts
 const pdf = new CanvasPdfBuilder({
-    pageWidth: 612,
-    pageHeight: 792,
+    preset: "a4",
+    orientation: "portrait",
     unit: "pt",
     mode: "jpeg",
     quality: 0.88,
@@ -186,6 +409,7 @@ const pdf = new CanvasPdfBuilder({
     compression: "MEDIUM",
     maxPages: 0,
     metadata: { title: "My Game" },
+    encryption: { ownerPassword: "owner", userPassword: "user" },
 });
 
 await pdf.addCanvas(canvas, "alias");
@@ -195,27 +419,25 @@ const blob = await pdf.toBlob();
 await pdf.download("My Game");
 ```
 
-- `addCanvas` / `addImage` accept canvas types, `HTMLImageElement`, `ImageBitmap`, `ImageData`, or `Blob`.
-- Calls queue in order and return Promises.
+- Supply `pageWidth`/`pageHeight` or `preset` (+ `orientation`); missing sizes throw.
+- `addCanvas` / `addImage` accept canvas types, `HTMLImageElement`, `ImageBitmap`, `ImageData`, or `Blob`; calls queue in order and return Promises.
 - Alias strings or object identity reuse the first encoded image.
-- `mode` takes `"jpeg"`, `"lossless"`, or `"raw"`; `quality` overrides JPEG quality.
-- `compression`: `"NONE"` raw, `"FAST"` JPEG 0.78, `"MEDIUM"` JPEG 0.88, `"SLOW"` JPEG 0.95.
-- `lossless: true` forces lossless Flate RGB.
-- Transparent pixels flatten on white in JPEG/lossless/raw builder output.
-- `pageCount`, `isFull`, `getPageSizeInPoints()` report state.
-- `download(name)` adds `.pdf` unless it is already there.
+- `mode`: `"jpeg"`, `"lossless"` or `"raw"`; `quality` overrides JPEG quality.
+- `compression`: `"NONE"` raw, `"FAST"` JPEG 0.78, `"MEDIUM"` JPEG 0.88, `"SLOW"` JPEG 0.95; `lossless: true` forces Flate RGB.
+- Transparent pixels flatten on white; `encryption` passes through to the underlying document.
+- `pageCount`, `isFull`, `getPageSizeInPoints()` report state; `download(name)` adds `.pdf` unless present.
 
 ### Low-level helpers
 
 - Canvas: `encodeCanvas`, `encodeCanvasToJpeg`, `flattenCanvasOnWhite`, `sourceToCanvas`.
 - Pixels: `rgbaToRgb`, `applyPngUpFilter`, `encodeRgbRaw`, `encodeRgbLossless`, `encodeRgbaToImage`, `readJpegSize`.
-- Bytes/compression: `deflateZlib`, `storedZlibBytes`, `encodeAscii`, `encodeUtf8`, `concatBytes`, `formatNumber`, `pdfTextString`, `toPoints`, `UNIT_TO_POINTS`.
-- Misc: `resolveEncoding`, `downloadBlob`.
+- PNG: `encodePng`, `decodePng`, `readPngSize`.
+- Fonts: `parseTrueTypeFont`, `measureTrueTypeText`, `buildToUnicodeCMap`, `trueTypeGlyphWidth`, `STANDARD_FONT_NAMES`, `measureStandardText`, `encodeWinAnsi`, `escapePdfLiteralString`.
+- Bytes/compression: `deflateZlib`, `storedZlibBytes`, `encodeAscii`, `encodeUtf8`, `concatBytes`, `formatNumber`, `pdfTextString`, `toPoints`, `UNIT_TO_POINTS`, `downloadBlob`.
+- Misc: `resolveEncoding`.
 
 ## Tests and benchmarks
 
-- `bun run test` — unit tests for CSS rules, shared helpers, PDF writer/encoders.
-- `bun run test:browser` — Chrome checks for pagination, breaks, isolation, printing and PDF output.
-- `bun run test:planned` — intended RED unit tests for not-yet-built roadmap features.
-- `bun run test:planned:browser` — intended RED browser tests for roadmap layout features.
+- `bun run test` — unit tests for CSS rules, shared helpers, PDF writer/encoders/forms/encryption/fonts, markup, reader packaging and EPUB.
+- `bun run test:browser` — Chrome checks for pagination, footnotes, bleed/marks, multi-column/flex/grid, reader, EPUB unzip/DOMParser, printing and PDF output.
 - `bun run benchmark` — real browser comparison against Paged.js and jsPDF; see [benchmarks](https://github.com/Pandaqi/pq-webprint/blob/main/docs/benchmarks.md).

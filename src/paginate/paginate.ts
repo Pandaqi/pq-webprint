@@ -1,6 +1,7 @@
 import { buildBaseCss, markIsolationPath } from "./base-css";
 import { loadStyleSheets } from "./css/collect";
 import { processStyleSheets } from "./css/process";
+import { createFootnoteReserve, extractFootnotes, placeFootnotes } from "./flow/layout/footnotes";
 import { PaginationEngine, type PageState } from "./flow/pagination-engine";
 import { waitForFonts, waitForImages } from "./assets";
 import type { Isolation, PagedDocument, PaginateOptions } from "./types";
@@ -68,6 +69,20 @@ const mountSourceContent = (content: Element | DocumentFragment | string, doc: D
     return { sourceRoot, restore: null };
 };
 
+const buildTargetLookup = (pages: PageState[]): Map<string, number> =>
+{
+    const lookup = new Map<string, number>();
+    for(const page of pages)
+    {
+        for(const element of Array.from(page.element.querySelectorAll("[id]")))
+        {
+            const id = element.id;
+            if(id && !lookup.has(id)) { lookup.set(id, page.number); }
+        }
+    }
+    return lookup;
+};
+
 export const paginate = async (options: PaginateOptions): Promise<PagedDocument> =>
 {
     if(typeof document === "undefined")
@@ -113,15 +128,31 @@ export const paginate = async (options: PaginateOptions): Promise<PagedDocument>
         await waitForImages(stage, options.imageTimeout ?? 10000);
     }
 
-    const engine = new PaginationEngine({ pagesContainer, sourceRoot, processed });
+    const footnotes = extractFootnotes(sourceRoot, processed.footnoteRules, doc);
+    const footnoteReserve = createFootnoteReserve(footnotes, root, doc);
+    const engine = new PaginationEngine({
+        pagesContainer,
+        sourceRoot,
+        processed,
+        reservedHeight: (page) => footnoteReserve.heightFor(page),
+    });
     let pages: PageState[];
     try
     {
         pages = engine.run();
-        engine.finalizePages();
+        footnoteReserve.destroy();
+        placeFootnotes(pages, footnotes, doc, () => engine.appendContinuationPage());
+        const targetLookup = buildTargetLookup(pages);
+        engine.finalizePages((target, name) =>
+        {
+            if(name !== "page") { return undefined; }
+            const pageNumber = targetLookup.get(target.replace(/^#/, ""));
+            return pageNumber === undefined ? undefined : String(pageNumber);
+        });
     }
     catch(error)
     {
+        footnoteReserve.destroy();
         baseStyle.remove();
         cssStyle.remove();
         restore?.();
@@ -157,8 +188,8 @@ export const paginate = async (options: PaginateOptions): Promise<PagedDocument>
         root,
         pages: pageElements,
         pageCount: pageElements.length,
-        width: firstBox?.width ?? 0,
-        height: firstBox?.height ?? 0,
+        width: firstBox ? firstBox.width + firstBox.bleed * 2 : 0,
+        height: firstBox ? firstBox.height + firstBox.bleed * 2 : 0,
         destroy,
     };
 };

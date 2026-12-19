@@ -9,6 +9,9 @@ import { extractLeafRemainder, findOverflowBoundary, type SplitBoundary } from "
 import { beginPageFrames, markPlaced, pruneEmptyFrames, resolvePlacementNode, significantChildren } from "./frames";
 import { finalizePageMarginBoxes, geometryCssForPages } from "./margin-boxes";
 import { isKeepWithNext, keepNeedPx } from "./keep";
+import { buildGridChunks, placeGridChunks } from "./layout/grid";
+import { layoutModeOf, type LayoutMode } from "./layout/modes";
+import { multicolOverflows, placeMulticolLeaf } from "./layout/multicol";
 import { createPageState } from "./page-factory";
 import { pageContentHeightOf } from "./page-geometry";
 import { recordStringSet, resolvePageString } from "./strings";
@@ -24,6 +27,7 @@ export class PaginationEngine
     private readonly pages: PageState[] = [];
     private readonly frames: Frame[];
     private readonly runningStrings: Record<string, string> = {};
+    private readonly reservedHeight: (page: PageState) => number;
     private pendingBreak: BreakKind = "none";
 
     constructor(options: PaginationEngineOptions)
@@ -31,6 +35,7 @@ export class PaginationEngine
         this.pagesContainer = options.pagesContainer;
         this.sourceRoot = options.sourceRoot;
         this.processed = options.processed;
+        this.reservedHeight = options.reservedHeight ?? (() => 0);
         this.frames = [{
             source: options.sourceRoot,
             isRoot: true,
@@ -135,12 +140,35 @@ export class PaginationEngine
     {
         const atomic = this.isAtomicRow(node) || (readBreakInsideAvoid(node) && this.page.hasContent);
         if(atomic) { this.placeAtomicContainer(frame, node, placement.advanceCount); return; }
-        this.openContainer(frame, node, placement.advanceCount);
+        const mode = layoutModeOf(node);
+        if(mode === "grid") { this.placeGridContainer(frame, node, placement.advanceCount); return; }
+        this.openContainer(frame, node, placement.advanceCount, mode);
     }
 
-    finalizePages(): void
+    private placeGridContainer(frame: Frame, element: Element, advanceCount: number): void
     {
-        finalizePageMarginBoxes(this.pages, (page, name, policy: StringPolicy) => resolvePageString(page, name, policy));
+        const chunks = buildGridChunks(element, this.pageContentHeight(this.page));
+        placeGridChunks(chunks, {
+            append: (chunk) => { frame.clone.appendChild(chunk); },
+            fits: () => this.fits(this.page),
+            pageHasContent: () => this.page.hasContent,
+            markPageContent: () => { this.page.hasContent = true; this.page.itemsPlaced++; markPlaced(this.frames); },
+            markPlaced: () => markPlaced(this.frames),
+            startNewPage: () => this.startNewPage(this.page.pageName),
+        });
+        this.recordStringSet(element, this.page, false);
+        this.advance(frame, advanceCount, false);
+        this.applyBreakAfter(element, false);
+    }
+
+    finalizePages(targetCounters?: (target: string, name: string) => string | undefined): void
+    {
+        finalizePageMarginBoxes(this.pages, (page, name, policy: StringPolicy) => resolvePageString(page, name, policy), targetCounters);
+    }
+
+    appendContinuationPage(): PageState
+    {
+        return this.createPage(null, false);
     }
 
     geometryCss(): string
@@ -150,7 +178,8 @@ export class PaginationEngine
 
     private pageContentHeight(page: PageState): number
     {
-        return pageContentHeightOf(page.box);
+        const full = pageContentHeightOf(page.box);
+        return Math.max(0, full - this.reservedHeight(page));
     }
 
     private fits(page: PageState): boolean
@@ -278,11 +307,17 @@ export class PaginationEngine
         return true;
     }
 
-    private openContainer(frame: Frame, element: Element, advanceCount: number): void
+    private openContainer(frame: Frame, element: Element, advanceCount: number, mode: LayoutMode = "block"): void
     {
         const page = this.page;
         const keepBase = this.keepInfo(frame, page);
-        const clone = element.cloneNode(false) as Element;
+        const clone = element.cloneNode(false) as HTMLElement;
+        const fixedHeight = mode === "multicol" ? this.pageContentHeight(page) : undefined;
+        if(fixedHeight !== undefined)
+        {
+            clone.style.height = `${fixedHeight}px`;
+            clone.style.columnFill = "auto";
+        }
         frame.clone.appendChild(clone);
         const keep = { ...keepBase, node: element };
         frame.pendingKeep = isKeepWithNext(element, clone, this.pageContentHeight(page)) ? keep : null;
@@ -297,6 +332,8 @@ export class PaginationEngine
             clone,
             pendingKeep: null,
             placedOnPage: false,
+            layoutMode: mode,
+            fixedHeight,
         });
     }
 
@@ -376,10 +413,37 @@ export class PaginationEngine
         const page = this.page;
         const keep = { ...this.keepInfo(frame, page), node: element };
         const clone = element.cloneNode(true) as Element;
+        const mode = frame.layoutMode ?? "block";
         frame.clone.appendChild(clone);
-        if(this.fits(page))
+        const multicolFits = mode !== "multicol" || !multicolOverflows(frame.clone as HTMLElement);
+        if(multicolFits && this.fits(page))
         {
             this.acceptWholePlacement(frame, element, clone, page, keep, meta);
+            return;
+        }
+        if(mode === "flex" && page.hasContent)
+        {
+            clone.remove();
+            this.pendingBreak = "page";
+            return;
+        }
+        if(mode === "multicol")
+        {
+            placeMulticolLeaf(element, clone, frame.clone as HTMLElement, {
+                contentHeight: () => this.pageContentHeight(page),
+                pageHasContent: () => page.hasContent,
+                deferWhole: () => { this.pendingBreak = "page"; },
+                forcedPlacement: () => { frame.clone.appendChild(clone); this.acceptForcedPlacement(frame, element, page, meta.advanceCount); },
+                splitApplied: (remainder) => {
+                    this.recordStringSet(element, page, meta.synthetic);
+                    frame.pending = remainder;
+                    frame.childIndex += meta.isPending ? 0 : meta.advanceCount;
+                    page.hasContent = true;
+                    page.itemsPlaced++;
+                    markPlaced(this.frames);
+                    this.pendingBreak = "page";
+                },
+            });
             return;
         }
         if(readBreakInsideAvoid(element) || !this.canSplitLeaf(element))

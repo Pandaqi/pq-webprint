@@ -1,7 +1,7 @@
 {
   "name": "@pandaqi/pq-webprint",
   "version": "1.0.0",
-  "description": "Paginate HTML for print and write print-ready PDFs, in small tree-shakeable modules.",
+  "description": "Paginate HTML for print, write PDFs, mount a clean reader and export EPUB, in small tree-shakeable modules.",
   "type": "module",
   "license": "MIT",
   "author": "Pandaqi",
@@ -20,6 +20,9 @@
     "pagination",
     "canvas",
     "print-and-play",
+    "reader",
+    "epub",
+    "markdown",
     "pandaqi"
   ],
   "sideEffects": false,
@@ -47,6 +50,18 @@
     "./paginate/css": {
       "types": "./dist/paginate/css/index.d.ts",
       "default": "./dist/paginate/css/index.js"
+    },
+    "./reader": {
+      "types": "./dist/reader/index.d.ts",
+      "default": "./dist/reader/index.js"
+    },
+    "./epub": {
+      "types": "./dist/epub/index.d.ts",
+      "default": "./dist/epub/index.js"
+    },
+    "./markup": {
+      "types": "./dist/markup/index.d.ts",
+      "default": "./dist/markup/index.js"
     },
     "./*.mjs": {
       "default": "./dist/*.mjs"
@@ -77,10 +92,8 @@
     "build": "bun run scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "bun run scripts/require-dist.mjs",
-    "test": "bun test tests --path-ignore-patterns \"tests/planned/**\"",
+    "test": "bun test tests",
     "test:browser": "bun tests/browser/check.mjs",
-    "test:planned": "bun test tests/planned",
-    "test:planned:browser": "bun tests/planned/browser.mjs",
     "benchmark": "bun run scripts/benchmark.mjs",
     "prepublishOnly": "bun run build",
     "docs:dev": "vitepress dev docs",

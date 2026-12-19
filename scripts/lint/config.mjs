@@ -15,7 +15,7 @@ export const LAYERS = [
     { level: 4, matches: (file) => ["src/paginate/index.ts", "src/paginate/paginate.ts", "src/paginate/print.ts", "src/pdf/index.ts"].includes(file) || file.startsWith("src/reader/") || file.startsWith("src/epub/") },
     { level: 3, matches: (file) => file.startsWith("src/paginate/flow/") },
     { level: 2, matches: (file) => ["src/paginate/types.ts", "src/paginate/dom.ts", "src/paginate/split.ts", "src/paginate/base-css.ts", "src/paginate/assets.ts"].includes(file) },
-    { level: 1, matches: (file) => file.startsWith("src/pdf/") || file.startsWith("src/paginate/css/") },
+    { level: 1, matches: (file) => file.startsWith("src/pdf/") || file.startsWith("src/paginate/css/") || file.startsWith("src/markup/") },
     { level: 0, matches: (file) => file.startsWith("src/shared/") },
 ];
 export const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;

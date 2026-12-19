@@ -54,6 +54,7 @@ export {
     type ProcessedStyleSheets,
     type StringSetRule,
     type PageNameRule,
+    type FootnoteRule,
 } from "./css/process";
 export { scopeSelectorList, PRINT_SCOPE } from "./css/scope";
 export { waitForFonts, waitForImages } from "./assets";

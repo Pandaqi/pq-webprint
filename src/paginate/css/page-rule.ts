@@ -18,6 +18,7 @@ export interface PageSelector
 {
     name: string | null;
     pseudos: string[];
+    nth?: string;
     specificity: number;
 }
 
@@ -26,6 +27,7 @@ export interface PageRule
     selectors: PageSelector[];
     declarations: Declaration[];
     marginBoxes: { name: MarginBoxName; declarations: Declaration[] }[];
+    footnoteArea: Declaration[];
     order: number;
 }
 
@@ -43,7 +45,10 @@ export interface ResolvedPageBox
     width: number;
     height: number;
     margins: PageMargins;
+    bleed: number;
+    marks: string[];
     marginBoxes: Partial<Record<MarginBoxName, Record<string, string>>>;
+    footnoteArea: Record<string, string>;
 }
 
 export interface PageBoxContext
@@ -72,6 +77,12 @@ const parsePageSelector = (part: string): PageSelector | null =>
         name = nameMatch[1];
         rest = rest.slice(nameMatch[0].length).trim();
     }
+    let nth: string | undefined = undefined;
+    rest = rest.replace(/:nth\(\s*([^)]*?)\s*\)/i, (_match, expression: string) =>
+    {
+        nth = expression.trim().toLowerCase();
+        return "";
+    });
     const pseudos: string[] = [];
     const pseudoRe = /:([a-zA-Z-]+)/g;
     let pseudoMatch: RegExpExecArray | null = null;
@@ -79,7 +90,8 @@ const parsePageSelector = (part: string): PageSelector | null =>
     {
         pseudos.push(pseudoMatch[1].toLowerCase());
     }
-    return { name, pseudos, specificity: (name ? 1 : 0) + pseudos.length };
+    const specificity = (name ? 1 : 0) + pseudos.length + (nth ? 1 : 0);
+    return { name, pseudos, nth, specificity };
 };
 
 export const parsePageSelectors = (prelude: string): PageSelector[] =>
@@ -113,6 +125,7 @@ const collectFromCss = (css: string, rules: PageRule[], orderRef: { value: numbe
                 selectors: parsePageSelectors(atRule.prelude),
                 declarations: parsed.declarations,
                 marginBoxes: parsed.marginBoxes,
+                footnoteArea: parsed.footnoteArea,
                 order: orderRef.value++,
             });
             continue;
@@ -131,6 +144,25 @@ export const parsePageRules = (css: string | string[]): PageRule[] =>
     return rules;
 };
 
+const nthMatches = (expression: string, pageNumber: number): boolean =>
+{
+    const text = expression.replace(/\s+/g, "").toLowerCase();
+    if(text === "odd") { return pageNumber % 2 === 1; }
+    if(text === "even") { return pageNumber % 2 === 0; }
+    if(/^[+-]?\d+$/.test(text)) { return pageNumber === parseInt(text, 10); }
+    const match = /^([+-]?\d*)n([+-]\d+)?$/.exec(text);
+    if(!match) { return false; }
+    const rawA = match[1];
+    let a = 1;
+    if(rawA === "-") { a = -1; }
+    else if(rawA !== "" && rawA !== "+") { a = parseInt(rawA, 10); }
+    const b = match[2] ? parseInt(match[2], 10) : 0;
+    if(a === 0) { return pageNumber === b; }
+    const diff = pageNumber - b;
+    const k = diff / a;
+    return Number.isInteger(k) && k >= 0;
+};
+
 const pseudoMatches = (pseudo: string, ctx: PageBoxContext): boolean =>
 {
     switch(pseudo)
@@ -146,6 +178,7 @@ const pseudoMatches = (pseudo: string, ctx: PageBoxContext): boolean =>
 export const selectorMatches = (selector: PageSelector, ctx: PageBoxContext): boolean =>
 {
     if(selector.name && selector.name !== ctx.name) { return false; }
+    if(selector.nth && !nthMatches(selector.nth, ctx.pageNumber)) { return false; }
     for(const pseudo of selector.pseudos)
     {
         if(!pseudoMatches(pseudo, ctx)) { return false; }
@@ -159,6 +192,7 @@ interface MatchingEntry
     order: number;
     declarations: Declaration[];
     marginBoxes: PageRule["marginBoxes"];
+    footnoteArea: Declaration[];
 }
 
 const matchingEntries = (rules: PageRule[], ctx: PageBoxContext): MatchingEntry[] =>
@@ -175,6 +209,7 @@ const matchingEntries = (rules: PageRule[], ctx: PageBoxContext): MatchingEntry[
             order: rule.order,
             declarations: rule.declarations,
             marginBoxes: rule.marginBoxes,
+            footnoteArea: rule.footnoteArea,
         });
     }
     matching.sort((a, b) => a.specificity - b.specificity || a.order - b.order);
@@ -233,21 +268,49 @@ interface PageDeclarations
 {
     size: string | undefined;
     marginTokens: MarginTokens;
+    bleed: string | undefined;
+    marks: string | undefined;
 }
 
 const applyPageDeclarations = (entries: MatchingEntry[]): PageDeclarations =>
 {
     let size: string | undefined = undefined;
+    let bleed: string | undefined = undefined;
+    let marks: string | undefined = undefined;
     const marginTokens: MarginTokens = { top: undefined, right: undefined, bottom: undefined, left: undefined };
     for(const entry of entries)
     {
         for(const [prop, value] of entry.declarations)
         {
             if(prop === "size") { size = value; continue; }
+            if(prop === "bleed") { bleed = value; continue; }
+            if(prop === "marks") { marks = value; continue; }
             if(prop === "margin" || prop.startsWith("margin-")) { applyMarginDeclaration(prop, value, marginTokens); }
         }
     }
-    return { size, marginTokens };
+    return { size, marginTokens, bleed, marks };
+};
+
+const parseMarks = (raw: string | undefined): string[] =>
+{
+    if(!raw) { return []; }
+    const out: string[] = [];
+    for(const token of raw.toLowerCase().split(/\s+/))
+    {
+        if(!token || token === "none" || out.includes(token)) { continue; }
+        out.push(token);
+    }
+    return out;
+};
+
+const mergeFootnoteArea = (entries: MatchingEntry[]): Record<string, string> =>
+{
+    const out: Record<string, string> = {};
+    for(const entry of entries)
+    {
+        for(const [prop, value] of entry.footnoteArea) { out[prop] = value; }
+    }
+    return out;
 };
 
 const resolveMargin = (raw: string | undefined, fallback: number, relativeTo: number): number =>
@@ -280,7 +343,8 @@ export const resolvePageBox = (rules: PageRule[], ctx: PageBoxContext): Resolved
 {
     const entries = matchingEntries(rules, ctx);
     const marginBoxes = mergeMarginBoxes(entries);
-    const { size, marginTokens } = applyPageDeclarations(entries);
+    const footnoteArea = mergeFootnoteArea(entries);
+    const { size, marginTokens, bleed, marks } = applyPageDeclarations(entries);
     const base = parsePageSize(size);
     const margins: PageMargins = {
         top: resolveMargin(marginTokens.top, DEFAULT_MARGIN_PX, base.height),
@@ -289,7 +353,8 @@ export const resolvePageBox = (rules: PageRule[], ctx: PageBoxContext): Resolved
         left: resolveMargin(marginTokens.left, DEFAULT_MARGIN_PX, base.width),
     };
     clampMargins(margins, base.width, base.height);
-    return { name: ctx.name, width: base.width, height: base.height, margins, marginBoxes };
+    const bleedPx = bleed ? Math.max(0, parseLength(bleed, base.width) ?? 0) : 0;
+    return { name: ctx.name, width: base.width, height: base.height, margins, bleed: bleedPx, marks: parseMarks(marks), marginBoxes, footnoteArea };
 };
 
 export const buildPrintGeometryCss = (boxes: ResolvedPageBox[]): string =>
@@ -303,7 +368,8 @@ export const buildPrintGeometryCss = (boxes: ResolvedPageBox[]): string =>
         if(emitted.has(key)) { continue; }
         emitted.add(key);
         const selector = box.name ? `@page ${box.name}` : "@page";
-        rules.push(`${selector} { size: ${fmt(box.width)} ${fmt(box.height)}; margin: 0; }`);
+        const extra = box.bleed * 2;
+        rules.push(`${selector} { size: ${fmt(box.width + extra)} ${fmt(box.height + extra)}; margin: 0; }`);
     }
     return rules.join("\n");
 };

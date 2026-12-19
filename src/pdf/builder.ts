@@ -1,13 +1,18 @@
 import { encodeCanvas, sourceToCanvas, type CanvasLike, type CanvasSource, type ImageEncodeMode } from "./canvas";
-import { PdfDocument, type PdfImageHandle, type PdfMetadata, type PdfUnit, toPoints } from "./document";
-import { downloadBlob } from "./download";
+import { PdfDocument, type PdfImageHandle, type PdfMetadata, type PdfUnit, toPoints } from "./core/document";
+import { pdfPagePreset } from "./features/presets";
+import type { PdfEncryptionOptions } from "./features/security";
+import type { PaperOrientation } from "../shared/paper";
+import { downloadBlob } from "../shared/download";
 
 export type PdfCompression = "NONE" | "FAST" | "MEDIUM" | "SLOW";
 
 export interface ImagePdfBuilderOptions
 {
-    pageWidth: number;
-    pageHeight: number;
+    pageWidth?: number;
+    pageHeight?: number;
+    preset?: string;
+    orientation?: PaperOrientation;
     unit?: PdfUnit;
     mode?: ImageEncodeMode;
     quality?: number;
@@ -15,6 +20,7 @@ export interface ImagePdfBuilderOptions
     compression?: PdfCompression;
     maxPages?: number;
     metadata?: PdfMetadata;
+    encryption?: PdfEncryptionOptions;
 }
 
 export interface ResolvedEncoding
@@ -60,10 +66,17 @@ export class CanvasPdfBuilder
 
     constructor(options: ImagePdfBuilderOptions)
     {
-        this.pageWidth = options.pageWidth;
-        this.pageHeight = options.pageHeight;
+        const preset = options.preset ? pdfPagePreset(options.preset, options.orientation ?? "portrait") : null;
+        const width = options.pageWidth ?? preset?.width ?? 0;
+        const height = options.pageHeight ?? preset?.height ?? 0;
+        if(!(width > 0) || !(height > 0))
+        {
+            throw new Error("CanvasPdfBuilder needs pageWidth and pageHeight, or a preset");
+        }
+        this.pageWidth = width;
+        this.pageHeight = height;
         this.maxPages = Math.max(0, options.maxPages ?? 0);
-        this.document = new PdfDocument(options.metadata);
+        this.document = new PdfDocument(options.metadata, { encryption: options.encryption });
         this.encoding = builderEncoding(options);
         this.pageUnit = options.unit ?? "pt";
     }

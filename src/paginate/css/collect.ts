@@ -145,21 +145,129 @@ const wrapMedia = (css: string, media: string | undefined): string =>
     return `@media ${media} {\n${css}\n}`;
 };
 
+const IMPORT_PATTERN = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)|"([^"]*)"|'([^']*)')([^;]*)(?:;|$)/gi;
+
+const decodeDataUrl = (url: string): string | null =>
+{
+    if(!url.toLowerCase().startsWith("data:")) { return null; }
+    const comma = url.indexOf(",");
+    if(comma < 0) { return ""; }
+    const meta = url.slice(5, comma);
+    const data = url.slice(comma + 1);
+    if(/;base64/i.test(meta))
+    {
+        try { return atob(data); }
+        catch { return ""; }
+    }
+    try { return decodeURIComponent(data); }
+    catch { return data; }
+};
+
+const fetchImportText = async (url: string, fetchCache: Map<string, Promise<string>>): Promise<string | null> =>
+{
+    const inline = decodeDataUrl(url);
+    if(inline !== null) { return inline; }
+    try
+    {
+        let fetched = fetchCache.get(url);
+        if(!fetched)
+        {
+            fetched = fetchCssText(url);
+            fetchCache.set(url, fetched);
+        }
+        return await fetched;
+    }
+    catch(error)
+    {
+        console.warn(`[pq-webprint] Could not load @import ${url}:`, error);
+        return null;
+    }
+};
+
+const importPrefix = (media: string): string =>
+{
+    const trimmed = media.trim();
+    if(!trimmed || trimmed.toLowerCase() === "all") { return ""; }
+    return `@media ${trimmed} {`;
+};
+
+const resolveImportCss = async (
+    rawUrl: string,
+    media: string,
+    baseUrl: string,
+    fetchCache: Map<string, Promise<string>>,
+    active: Set<string>,
+): Promise<string> =>
+{
+    if(!rawUrl.trim()) { return ""; }
+    let absolute = "";
+    try { absolute = new URL(rawUrl, baseUrl).href; }
+    catch { return ""; }
+    if(active.has(absolute)) { return ""; }
+    const text = await fetchImportText(absolute, fetchCache);
+    if(text === null) { return ""; }
+    const nextActive = new Set(active);
+    nextActive.add(absolute);
+    const resolved = await inlineCssImports(absolutizeCssUrls(text, absolute), absolute, fetchCache, nextActive);
+    const prefix = importPrefix(media);
+    if(!prefix) { return resolved; }
+    return `${prefix}\n${resolved}\n}`;
+};
+
+const inlineCssImports = async (
+    css: string,
+    baseUrl: string,
+    fetchCache: Map<string, Promise<string>>,
+    active: Set<string>,
+): Promise<string> =>
+{
+    const pattern = new RegExp(IMPORT_PATTERN.source, "gi");
+    let out = "";
+    let cursor = 0;
+    let match: RegExpExecArray | null = null;
+    while((match = pattern.exec(css)) !== null)
+    {
+        out += css.slice(cursor, match.index);
+        const url = (match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? "").trim();
+        const media = match[6] ?? "";
+        out += await resolveImportCss(url, media, baseUrl, fetchCache, active);
+        cursor = pattern.lastIndex;
+    }
+    out += css.slice(cursor);
+    return out;
+};
+
+const resolveStringStyle = async (
+    item: string,
+    baseURI: string,
+    fetchCache: Map<string, Promise<string>>,
+): Promise<ResolvedStyleSheet | null> =>
+{
+    if(!item.trim()) { return null; }
+    const css = await inlineCssImports(item, baseURI, fetchCache, new Set());
+    return { css, baseUrl: baseURI };
+};
+
 const resolveStyleItem = async (
     item: StyleSource,
     baseURI: string,
     fetchCache: Map<string, Promise<string>>,
 ): Promise<ResolvedStyleSheet | null> =>
 {
-    if(typeof item === "string") { return item.trim() ? { css: item, baseUrl: baseURI } : null; }
+    if(typeof item === "string") { return await resolveStringStyle(item, baseURI, fetchCache); }
     if(!item) { return null; }
     const media = mediaOf(item.media);
     const baseUrl = item.baseUrl ?? baseURI;
     const remote = item.url ? await loadRemoteStyle(item.url, baseURI, fetchCache) : null;
     if(item.url && !remote) { return null; }
-    if(remote) { return { css: wrapMedia(remote.css, media), baseUrl: remote.baseUrl, source: remote.source }; }
+    if(remote)
+    {
+        const css = await inlineCssImports(remote.css, remote.baseUrl, fetchCache, new Set());
+        return { css: wrapMedia(css, media), baseUrl: remote.baseUrl, source: remote.source };
+    }
     if(!item.css || !item.css.trim()) { return null; }
-    const css = absolutizeCssUrls(item.css, baseUrl);
+    const absolute = absolutizeCssUrls(item.css, baseUrl);
+    const css = await inlineCssImports(absolute, baseUrl, fetchCache, new Set());
     if(!css.trim()) { return null; }
     return { css: wrapMedia(css, media), baseUrl };
 };

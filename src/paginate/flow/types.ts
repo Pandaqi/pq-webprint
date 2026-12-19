@@ -1,6 +1,7 @@
 import type { MarginBoxName } from "../css/parser";
 import type { ResolvedPageBox } from "../css/page-rule";
 import type { ProcessedStyleSheets } from "../css/process";
+import type { LayoutMode } from "./layout/modes";
 
 export interface PageState
 {
@@ -30,6 +31,8 @@ export interface Frame
     clone: Element;
     pendingKeep: KeepInfo | null;
     placedOnPage: boolean;
+    layoutMode?: LayoutMode;
+    fixedHeight?: number;
 }
 
 export interface KeepInfo
@@ -55,4 +58,5 @@ export interface PaginationEngineOptions
     pagesContainer: HTMLElement;
     sourceRoot: Element;
     processed: ProcessedStyleSheets;
+    reservedHeight?: (page: PageState) => number;
 }

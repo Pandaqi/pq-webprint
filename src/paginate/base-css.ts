@@ -77,6 +77,9 @@ export const buildBaseCss = (isolate: Isolation): string =>
 .webprint-output .webprint-content { position: absolute; overflow: hidden; box-sizing: border-box; }
 .webprint-output .webprint-flow { display: flow-root; width: 100%; }
 .webprint-output .webprint-anon { display: block; }
+.webprint-output .webprint-footnote-area { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; box-sizing: border-box; font-size: 0.85em; line-height: 1.3; padding-top: 4px; }
+.webprint-output .webprint-footnote { margin-top: 2px; }
+.webprint-output .webprint-footnote-call { font-size: 0.75em; line-height: 0; vertical-align: super; }
 .webprint-output .webprint-margin { position: absolute; overflow: hidden; display: flex; box-sizing: border-box; margin: 0; padding: 0; }
 .webprint-output .webprint-margin > * { max-width: 100%; }
 ${ALIGNMENT_CSS}
@@ -86,6 +89,17 @@ ${ALIGNMENT_CSS}
 .webprint-output .webprint-split-from::before { content: none !important; }
 .webprint-output .webprint-split-to::after { content: none !important; }
 .webprint-output .webprint-blank-page { background: #FFFFFF; }
+.webprint-output .webprint-marks { position: absolute; inset: 0; pointer-events: none; }
+.webprint-output .webprint-mark { position: absolute; background: #000000; }
+.webprint-output .webprint-mark-crop { width: 7px; height: 7px; background: transparent; border: 0 solid #000000; }
+.webprint-output .webprint-mark-top-left { left: 0; top: 0; border-left-width: 1px; border-top-width: 1px; }
+.webprint-output .webprint-mark-top-right { right: 0; top: 0; border-right-width: 1px; border-top-width: 1px; }
+.webprint-output .webprint-mark-bottom-left { left: 0; bottom: 0; border-left-width: 1px; border-bottom-width: 1px; }
+.webprint-output .webprint-mark-bottom-right { right: 0; bottom: 0; border-right-width: 1px; border-bottom-width: 1px; }
+.webprint-output .webprint-mark-cross-top { left: 50%; top: 0; width: 1px; height: 7px; }
+.webprint-output .webprint-mark-cross-right { right: 0; top: 50%; width: 7px; height: 1px; }
+.webprint-output .webprint-mark-cross-bottom { left: 50%; bottom: 0; width: 1px; height: 7px; }
+.webprint-output .webprint-mark-cross-left { left: 0; top: 50%; width: 7px; height: 1px; }
 .webprint-source-stage { position: absolute !important; left: -100000px !important; top: 0 !important; width: 1px !important; height: 1px !important; overflow: hidden !important; visibility: hidden !important; pointer-events: none !important; }
 ${hideOthersOnScreen ? HIDE_OTHERS_CSS : ""}
 @media print {

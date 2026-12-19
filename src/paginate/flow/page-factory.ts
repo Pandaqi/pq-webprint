@@ -26,6 +26,38 @@ const buildMarginElements = (
     return marginElements;
 };
 
+const cornerMarks = (doc: Document, container: HTMLElement): void =>
+{
+    for(const corner of ["top-left", "top-right", "bottom-left", "bottom-right"])
+    {
+        const mark = doc.createElement("span");
+        mark.className = `webprint-mark webprint-mark-crop webprint-mark-${corner}`;
+        container.appendChild(mark);
+    }
+};
+
+const crossMarks = (doc: Document, container: HTMLElement): void =>
+{
+    for(const edge of ["top", "right", "bottom", "left"])
+    {
+        const mark = doc.createElement("span");
+        mark.className = `webprint-mark webprint-mark-cross webprint-mark-cross-${edge}`;
+        container.appendChild(mark);
+    }
+};
+
+const buildMarks = (doc: Document, box: ResolvedPageBox): HTMLElement | null =>
+{
+    const wantsCrop = box.marks.includes("crop");
+    const wantsCross = box.marks.includes("cross");
+    if(!wantsCrop && !wantsCross) { return null; }
+    const container = doc.createElement("div");
+    container.className = "webprint-marks";
+    if(wantsCrop) { cornerMarks(doc, container); }
+    if(wantsCross) { crossMarks(doc, container); }
+    return container;
+};
+
 const buildPageElement = (doc: Document, box: ResolvedPageBox, name: string | null, number: number, isBlank: boolean): HTMLElement =>
 {
     const pageElement = doc.createElement("div");
@@ -36,8 +68,11 @@ const buildPageElement = (doc: Document, box: ResolvedPageBox, name: string | nu
         pageElement.dataset.pageName = name;
         pageElement.style.setProperty("page", name);
     }
-    pageElement.style.width = `${box.width}px`;
-    pageElement.style.height = `${box.height}px`;
+    const extra = box.bleed * 2;
+    pageElement.style.width = `${box.width + extra}px`;
+    pageElement.style.height = `${box.height + extra}px`;
+    const marks = buildMarks(doc, box);
+    if(marks) { pageElement.appendChild(marks); }
     return pageElement;
 };
 
@@ -57,6 +92,12 @@ export const createPageState = (
     pagebox.className = "webprint-pagebox";
     pagebox.style.width = `${box.width}px`;
     pagebox.style.height = `${box.height}px`;
+    if(box.bleed > 0)
+    {
+        pagebox.style.position = "absolute";
+        pagebox.style.left = `${box.bleed}px`;
+        pagebox.style.top = `${box.bleed}px`;
+    }
     const marginElements = buildMarginElements(doc, pagebox, box);
 
     const content = doc.createElement("div");

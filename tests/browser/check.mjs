@@ -5,6 +5,8 @@ import { runIsolation } from "./isolation.mjs";
 import { runPrint } from "./print.mjs";
 import { runPdf } from "./pdf.mjs";
 import { runFeatures } from "./features.mjs";
+import { runFootnotes } from "./footnotes.mjs";
+import { runAdvanced } from "./advanced.mjs";
 
 const harness = await createHarness();
 await runPaginateBasic(harness);
@@ -13,4 +15,6 @@ await runIsolation(harness);
 await runPrint(harness);
 await runPdf(harness);
 await runFeatures(harness);
+await runFootnotes(harness);
+await runAdvanced(harness);
 await harness.finish();

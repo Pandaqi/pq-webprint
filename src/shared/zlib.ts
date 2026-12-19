@@ -1,7 +1,7 @@
+const MAX_BLOCK = 65535;
 
-const storedZlib = (data: Uint8Array): Uint8Array =>
+export const storedZlibBytes = (data: Uint8Array): Uint8Array =>
 {
-    const MAX_BLOCK = 65535;
     const blockCount = Math.max(1, Math.ceil(data.length / MAX_BLOCK));
     const out = new Uint8Array(2 + data.length + blockCount * 5 + 4);
     let p = 0;
@@ -14,7 +14,7 @@ const storedZlib = (data: Uint8Array): Uint8Array =>
     {
         const length = Math.min(MAX_BLOCK, data.length - offset);
         const final = block === blockCount - 1 ? 1 : 0;
-        out[p++] = final; 
+        out[p++] = final;
         out[p++] = length & 0xff;
         out[p++] = (length >> 8) & 0xff;
         out[p++] = (~length) & 0xff;
@@ -61,7 +61,5 @@ export const deflateZlib = async (data: Uint8Array): Promise<Uint8Array> =>
         {
         }
     }
-    return storedZlib(data);
+    return storedZlibBytes(data);
 };
-
-export const storedZlibBytes = storedZlib;

@@ -20,12 +20,19 @@ export interface PageNameRule
     order: number;
 }
 
+export interface FootnoteRule
+{
+    selector: string;
+    order: number;
+}
+
 export interface ProcessedStyleSheets
 {
     injectedCss: string;
     pageRules: PageRule[];
     stringSetRules: StringSetRule[];
     pageNameRules: PageNameRule[];
+    footnoteRules: FootnoteRule[];
 }
 
 const SKIPPED_AT_RULES = new Set(["page", "charset", "import"]);
@@ -154,16 +161,23 @@ const collectRuleEngine = (
     rule: { prelude: string; body: string },
     stringSetRules: StringSetRule[],
     pageNameRules: PageNameRule[],
-    orderRef: { stringSet: number; pageName: number },
+    footnoteRules: FootnoteRule[],
+    orderRef: { stringSet: number; pageName: number; footnote: number },
 ): void =>
 {
     const declarations = parseDeclarations(rule.body);
     let stringSetValue: string | null = null;
     let pageValue: string | null = null;
+    let floatValue: string | null = null;
     for(const [prop, value] of declarations)
     {
-        if(prop === "string-set") { stringSetValue = value; }
-        else if(prop === "page") { pageValue = value; }
+        if(prop === "string-set") { stringSetValue = value; continue; }
+        if(prop === "page") { pageValue = value; continue; }
+        if(prop === "float") { floatValue = value; }
+    }
+    if(floatValue && floatValue.toLowerCase().split(/\s+/).includes("footnote"))
+    {
+        footnoteRules.push({ selector: rule.prelude, order: orderRef.footnote++ });
     }
     if(stringSetValue !== null)
     {
@@ -184,7 +198,8 @@ const collectEngine = (
     nodes: CssNode[],
     stringSetRules: StringSetRule[],
     pageNameRules: PageNameRule[],
-    orderRef: { stringSet: number; pageName: number },
+    footnoteRules: FootnoteRule[],
+    orderRef: { stringSet: number; pageName: number; footnote: number },
 ): void =>
 {
     for(const node of nodes)
@@ -192,11 +207,11 @@ const collectEngine = (
         const mediaBody = node.type === "at" && node.name === "media" ? mediaPrintBody(node) : null;
         if(mediaBody !== null)
         {
-            collectEngine(parseStylesheet(mediaBody), stringSetRules, pageNameRules, orderRef);
+            collectEngine(parseStylesheet(mediaBody), stringSetRules, pageNameRules, footnoteRules, orderRef);
             continue;
         }
         if(node.type !== "rule") { continue; }
-        collectRuleEngine(node, stringSetRules, pageNameRules, orderRef);
+        collectRuleEngine(node, stringSetRules, pageNameRules, footnoteRules, orderRef);
     }
 };
 
@@ -206,7 +221,8 @@ export const processStyleSheets = (sheets: ResolvedStyleSheet[]): ProcessedStyle
     const pageRules: PageRule[] = [];
     const stringSetRules: StringSetRule[] = [];
     const pageNameRules: PageNameRule[] = [];
-    const orderRef = { stringSet: 0, pageName: 0 };
+    const footnoteRules: FootnoteRule[] = [];
+    const orderRef = { stringSet: 0, pageName: 0, footnote: 0 };
     let pageOrder = 0;
 
     for(const sheet of sheets)
@@ -217,8 +233,8 @@ export const processStyleSheets = (sheets: ResolvedStyleSheet[]): ProcessedStyle
         {
             pageRules.push({ ...rule, order: pageOrder++ });
         }
-        collectEngine(nodes, stringSetRules, pageNameRules, orderRef);
+        collectEngine(nodes, stringSetRules, pageNameRules, footnoteRules, orderRef);
     }
 
-    return { injectedCss: injected.filter((part) => part.trim().length > 0).join("\n"), pageRules, stringSetRules, pageNameRules };
+    return { injectedCss: injected.filter((part) => part.trim().length > 0).join("\n"), pageRules, stringSetRules, pageNameRules, footnoteRules };
 };
