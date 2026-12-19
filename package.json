@@ -1,0 +1,91 @@
+{
+  "name": "@pandaqi/pq-webprint",
+  "version": "1.0.0",
+  "description": "Paginate HTML for print and write print-ready PDFs, in small tree-shakeable modules.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Pandaqi",
+  "homepage": "https://github.com/Pandaqi/pq-webprint#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pandaqi/pq-webprint.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Pandaqi/pq-webprint/issues"
+  },
+  "keywords": [
+    "print",
+    "pdf",
+    "paged-media",
+    "pagination",
+    "canvas",
+    "print-and-play",
+    "pandaqi"
+  ],
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json",
+    "./global": {
+      "types": "./dist/global.d.ts",
+      "default": "./dist/global.js"
+    },
+    "./pdf": {
+      "types": "./dist/pdf/index.d.ts",
+      "default": "./dist/pdf/index.js"
+    },
+    "./paginate": {
+      "types": "./dist/paginate/index.d.ts",
+      "default": "./dist/paginate/index.js"
+    },
+    "./paginate/css": {
+      "types": "./dist/paginate/css/index.d.ts",
+      "default": "./dist/paginate/css/index.js"
+    },
+    "./*.mjs": {
+      "default": "./dist/*.mjs"
+    },
+    "./*.js": {
+      "default": "./dist/*.js"
+    },
+    "./*.cjs": {
+      "default": "./dist/*.cjs"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "DOCS.md",
+    "ROADMAP.md",
+    "LICENSE.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "bun run scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "bun run scripts/require-dist.mjs",
+    "test": "bun test tests",
+    "prepublishOnly": "bun run build",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "playwright-core": "^1.65.1",
+    "typescript": "5.9.3",
+    "vitepress": "^1.6.4"
+  }
+}

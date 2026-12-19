@@ -1,0 +1,153 @@
+name: Release
+
+# Manual release: bumps the version, commits and tags it, publishes to npm, and opens a GitHub
+# release. Nothing else releases: pushing to main never publishes. Run it from
+# Actions -> Release -> Run workflow, on the default branch.
+#
+# One-time setup, in this repository: Settings -> Secrets and variables -> Actions -> New repository
+# secret named `NPM_TOKEN`. A granular npm access token with "Read and write" on this package is
+# enough (npm -> Access Tokens -> Generate New Token -> Granular).
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Which part of the version to bump"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+
+permissions:
+  contents: write # push the version commit and tag, create the release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # A release must come from the default branch, so the tag always points at published history.
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Check the npm token
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::No NPM_TOKEN secret. Add one under Settings -> Secrets and variables -> Actions, then run this again."
+            exit 1
+          fi
+
+      - name: Install
+        run: |
+          if git ls-files --error-unmatch bun.lock > /dev/null 2>&1; then
+            bun install --frozen-lockfile
+          else
+            bun install
+          fi
+
+      - name: Build
+        run: |
+          if jq -e '.scripts.build' package.json > /dev/null; then
+            bun run build
+          else
+            echo "No build script; publishing the package as it is."
+          fi
+
+      # A package that is not on npm yet publishes the version already in package.json, so the first
+      # release is v1.0.0 instead of skipping to 1.0.1; every later run bumps.
+      #
+      # The version is bumped by hand instead of with `npm version`, which refuses a dirty working
+      # tree: the first `bun install` of a repository without a lockfile leaves an untracked
+      # `bun.lock`, so that file is committed along with the version instead of blocking the release.
+      - name: Bump version, commit and tag
+        id: version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          NAME=$(jq -r .name package.json)
+          VERSION=$(jq -r .version package.json)
+
+          if npm view "$NAME@$VERSION" version > /dev/null 2>&1; then
+            MAJOR=${VERSION%%.*}
+            REST=${VERSION#*.}
+            MINOR=${REST%%.*}
+            PATCH=${REST#*.}
+            case "${{ inputs.bump }}" in
+              major) NEW="$((MAJOR + 1)).0.0" ;;
+              minor) NEW="$MAJOR.$((MINOR + 1)).0" ;;
+              *)     NEW="$MAJOR.$MINOR.$((PATCH + 1))" ;;
+            esac
+
+            echo "Bumping $NAME $VERSION -> $NEW"
+            jq --arg version "$NEW" '.version = $version' package.json > package.json.tmp
+            mv package.json.tmp package.json
+            git add package.json
+          else
+            NEW="$VERSION"
+            echo "First release: $NAME@$VERSION is not on npm yet, so it is tagged as it is."
+          fi
+
+          # `bun install` writes a lockfile when the repository has none. Commit it with the release
+          # so later installs are reproducible and the next bump starts from a clean tree.
+          if [ -f bun.lock ] && ! git ls-files --error-unmatch bun.lock > /dev/null 2>&1; then
+            git add bun.lock
+          fi
+
+          if git diff --cached --quiet; then
+            echo "Nothing to commit; tagging the current commit."
+          else
+            git commit -m "Release v$NEW"
+          fi
+
+          git tag -a "v$NEW" -m "Release $NEW"
+          echo "version=$NEW" >> "$GITHUB_OUTPUT"
+
+      - name: Push the version commit and tag
+        run: git push origin HEAD --follow-tags
+
+      # `prepublishOnly` rebuilds from the bumped sources where a package defines it, so the tarball
+      # always matches the tag.
+      - name: Publish to npm
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          ASSETS=()
+          for file in dist/*.global.js; do
+            if [ -e "$file" ]; then ASSETS+=("$file"); fi
+          done
+
+          if [ ${#ASSETS[@]} -gt 0 ]; then
+            gh release create "v$VERSION" \
+              --title "v$VERSION" \
+              --generate-notes \
+              "${ASSETS[@]}"
+          else
+            gh release create "v$VERSION" \
+              --title "v$VERSION" \
+              --generate-notes
+          fi
