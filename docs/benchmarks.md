@@ -3,6 +3,7 @@
 - 2026-12-19, headless Chrome 159.0.8154.108 (win32), Bun 1.4.4.
 - Real browser runs on one machine. Numbers are indicative, not guarantees.
 - Each timing is the median of 5 measured runs in fresh browser contexts after one warm-up run per task.
+- Reference builds: `references/pagedjs/dist/paged.polyfill.js` (Paged.js 0.4.3) and `references/jspdf/dist/jspdf.umd.min.js` / `jspdf.es.min.js` (jsPDF 4.2.1); see README for setup.
 
 ## Shipped size
 

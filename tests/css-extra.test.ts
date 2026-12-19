@@ -10,6 +10,7 @@ import {
     mediaMatchesPrint,
     parseContent,
     parsePageBody,
+    parseLength,
     parsePageRules,
     parsePageSelectors,
     parsePageSize,
@@ -53,6 +54,15 @@ describe("CSS parser edge cases", () =>
     test("parseDeclarations ignores empty entries and trims property names and values", () =>
     {
         expect(parsePageBody("  ;;  margin-top : 4px ;  ").declarations).toEqual([["margin-top", "4px"]]);
+    });
+
+    test("parseLength supports q, pc, pt, em and rem", () =>
+    {
+        expect(parseLength("4q")).toBeCloseTo(4 * 96 / 101.6, 6);
+        expect(parseLength("2pc")).toBe(32);
+        expect(parseLength("9pt")).toBe(12);
+        expect(parseLength("2em")).toBe(32);
+        expect(parseLength("1.5rem")).toBe(24);
     });
 });
 

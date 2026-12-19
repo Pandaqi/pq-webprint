@@ -44,13 +44,17 @@ export const runFeatures = async ({ check, newPage }) =>
                 topCenter: pageEl.querySelector(".webprint-margin-top-center").textContent,
                 topRight: pageEl.querySelector(".webprint-margin-top-right").textContent,
                 bottomLeft: pageEl.querySelector(".webprint-margin-bottom-left").textContent,
-                bottomCenter: pageEl.querySelector(".webprint-margin-bottom-center").textContent,
-                bottomRight: pageEl.querySelector(".webprint-margin-bottom-right").textContent,
-            }));
+                                    bottomCenter: pageEl.querySelector(".webprint-margin-bottom-center").textContent,
+                    bottomRight: pageEl.querySelector(".webprint-margin-bottom-right").textContent,
+                }));
             const topLeftStyle = getComputedStyle(pages[0].querySelector(".webprint-margin-top-left"));
+            const prefix = "webprint-margin-";
+            const marginNames = Array.from(pages[0].querySelectorAll(".webprint-margin")).map((el) =>
+                Array.from(el.classList).filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length))[0] ?? "");
             const result = {
                 pageCount: job.pageCount,
                 info,
+                marginNames,
                 fontSize: topLeftStyle.fontSize,
                 color: topLeftStyle.color,
             };
@@ -66,6 +70,14 @@ export const runFeatures = async ({ check, newPage }) =>
         ]);
         assert.equal(data.fontSize, "8px");
         assert.equal(data.color, "rgb(200, 0, 0)");
+        const expectedMargins = [
+            "top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
+            "right-top", "right-middle", "right-bottom",
+            "bottom-right-corner", "bottom-right", "bottom-center", "bottom-left", "bottom-left-corner",
+            "left-bottom", "left-middle", "left-top",
+        ];
+        assert.equal(data.marginNames.length, 16);
+        assert.deepEqual([...data.marginNames].sort(), [...expectedMargins].sort());
     });
 
     await check("paginate: break-before right inserts a blank page with :blank styles and first/left/right rules", async () =>
@@ -134,11 +146,18 @@ export const runFeatures = async ({ check, newPage }) =>
             const ignoredStyle = document.createElement("style");
             ignoredStyle.setAttribute("data-webprint", "");
             ignoredStyle.textContent = ".ignored { color: red; }";
+            const ignoredStyle2 = document.createElement("style");
+            ignoredStyle2.setAttribute("data-webprint-style", "custom");
+            ignoredStyle2.textContent = ".ignored-two { color: red; }";
             const alternate = document.createElement("link");
             alternate.rel = "alternate stylesheet";
             alternate.href = "data:text/css,.alt%7Bcolor%3Ablue%7D";
-            document.head.append(domStyle, ignoredStyle, alternate);
+            document.head.append(domStyle, ignoredStyle, ignoredStyle2, alternate);
             const collected = window.PQ_WEBPRINT.collectStyles(document);
+            domStyle.remove();
+            ignoredStyle.remove();
+            ignoredStyle2.remove();
+            alternate.remove();
 
             const html = 'Lead inline text <span class="inline-flag">SPAN-TEXT</span><div class="block-flag">BLOCK-TEXT</div>';
             const job = await window.PQ_WEBPRINT.paginate({
@@ -235,6 +254,18 @@ export const runFeatures = async ({ check, newPage }) =>
                 img { display: block; }
             `;
             const waitedFonts = await window.PQ_WEBPRINT.waitForFonts(1000).then(() => true);
+            const waitRoot = document.createElement("div");
+            const stuck = document.createElement("img");
+            Object.defineProperty(stuck, "complete", { value: false, configurable: true });
+            waitRoot.appendChild(stuck);
+            const waitStart = performance.now();
+            await window.PQ_WEBPRINT.waitForImages(waitRoot, 180);
+            const timeoutElapsed = performance.now() - waitStart;
+            const brokenRoot = document.createElement("div");
+            const broken = document.createElement("img");
+            broken.src = "data:image/png;base64,AAAA";
+            brokenRoot.appendChild(broken);
+            await window.PQ_WEBPRINT.waitForImages(brokenRoot, 1000);
             const imageJob = await window.PQ_WEBPRINT.paginate({
                 content: imageHtml,
                 css: imageCss,
@@ -255,7 +286,7 @@ export const runFeatures = async ({ check, newPage }) =>
                 };
             });
             imageJob.destroy();
-            return { info, imageInfo, waitedFonts };
+            return { info, imageInfo, waitedFonts, timeoutElapsed };
         });
 
         assert.equal(data.info.length, 2);
@@ -264,6 +295,8 @@ export const runFeatures = async ({ check, newPage }) =>
         assert.equal(data.info[1].keeps, 1);
         assert.deepEqual(data.info[1].keepItems, ["KEEP-1", "KEEP-2", "KEEP-3"]);
         assert.equal(data.waitedFonts, true);
+        assert.ok(data.timeoutElapsed >= 150, `waitForImages returned before its timeout (${data.timeoutElapsed}ms)`);
+        assert.ok(data.timeoutElapsed < 1500, `waitForImages exceeded its timeout cap (${data.timeoutElapsed}ms)`);
         assert.equal(data.imageInfo.length, 2);
         assert.equal(data.imageInfo[0].images, 0);
         assert.equal(data.imageInfo[0].text, "IMG-FILLER");
@@ -334,7 +367,40 @@ export const runFeatures = async ({ check, newPage }) =>
             const black = await window.PQ_WEBPRINT.encodeCanvas(empty, { mode: "raw", background: 0 });
             const white = await window.PQ_WEBPRINT.encodeCanvas(empty, { mode: "raw" });
 
+            const transparent = document.createElement("canvas");
+            transparent.width = 8;
+            transparent.height = 8;
+            const transparentJpeg = await window.PQ_WEBPRINT.encodeCanvasToJpeg(transparent, 0.9);
+            const decodedBitmap = await createImageBitmap(new Blob([transparentJpeg.data], { type: "image/jpeg" }));
+            const decoded = document.createElement("canvas");
+            decoded.width = 8;
+            decoded.height = 8;
+            const dctx = decoded.getContext("2d");
+            dctx.drawImage(decodedBitmap, 0, 0);
+            const transparentPixel = Array.from(dctx.getImageData(0, 0, 1, 1).data);
+
+            const qualityCanvas = makeCanvas(220, 160, "#336699", "QUALITY TEXT");
+            const lowBuilder = new window.PQ_WEBPRINT.CanvasPdfBuilder({ pageWidth: 220, pageHeight: 160, unit: "px", mode: "jpeg", quality: 0.15 });
+            await lowBuilder.addCanvas(qualityCanvas);
+            const lowBytes = await lowBuilder.toBytes();
+            const highBuilder = new window.PQ_WEBPRINT.CanvasPdfBuilder({ pageWidth: 220, pageHeight: 160, unit: "px", mode: "jpeg", quality: 0.95 });
+            await highBuilder.addCanvas(qualityCanvas);
+            const highBytes = await highBuilder.toBytes();
+
+            const offscreen = new OffscreenCanvas(64, 48);
+            const octx = offscreen.getContext("2d");
+            octx.fillStyle = "#FF9900";
+            octx.fillRect(0, 0, 64, 48);
+            const offBuilder = new window.PQ_WEBPRINT.CanvasPdfBuilder({ pageWidth: 64, pageHeight: 48, unit: "px", mode: "jpeg" });
+            await offBuilder.addCanvas(offscreen);
+            const offText = new TextDecoder("latin1").decode(await offBuilder.toBytes());
+
             return {
+                transparentPixel,
+                lowSize: lowBytes.length,
+                highSize: highBytes.length,
+                offscreenPages: offBuilder.pageCount,
+                offscreenDct: (offText.match(/\/Filter \/DCTDecode/g) ?? []).length,
                 pageCount: builder.pageCount,
                 pdfPages: (text.match(/\/Type \/Page\b(?!s)/g) ?? []).length,
                 imageObjects: (text.match(/\/Subtype \/Image/g) ?? []).length,
@@ -375,6 +441,11 @@ export const runFeatures = async ({ check, newPage }) =>
         assert.equal(data.transparentBlack.length, 12);
         assert.equal(data.transparentBlack.every((value) => value === 0), true);
         assert.equal(data.transparentWhite.every((value) => value === 255), true);
+        assert.ok(data.transparentPixel.slice(0, 3).every((value) => value >= 240), `transparent JPEG pixel was ${data.transparentPixel}`);
+        assert.equal(data.transparentPixel[3], 255);
+        assert.ok(data.lowSize < data.highSize, `quality override did not shrink output (${data.lowSize} vs ${data.highSize})`);
+        assert.equal(data.offscreenPages, 1);
+        assert.equal(data.offscreenDct, 1);
     });
     await second.context.close();
 };

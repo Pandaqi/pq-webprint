@@ -18,8 +18,8 @@ const requireFile = (path, message) =>
 };
 
 requireFile(bundlePath, "dist/pq-webprint.global.js is missing; run `bun run build` first");
-requireFile(pagedPath, "Paged.js polyfill is missing; expected references/pagedjs/dist/paged.polyfill.js");
-requireFile(jspdfPath, "jsPDF UMD build is missing; expected references/jspdf/dist/jspdf.umd.min.js");
+requireFile(pagedPath, "Paged.js polyfill is missing; expected references/pagedjs/dist/paged.polyfill.js (see README for the fetch command)");
+requireFile(jspdfPath, "jsPDF UMD build is missing; expected references/jspdf/dist/jspdf.umd.min.js (install jspdf 4.2.1 in references/jspdf)");
 
 const chromeCandidates = [
     process.env.CHROME_PATH,

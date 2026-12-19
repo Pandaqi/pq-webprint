@@ -6,7 +6,7 @@ One package, two independent lanes, and a small shared core:
 - **PDF lane** — writes PDF bytes from full-page canvas/image documents; no DOM needed for byte writing.
 - **Shared core** — units, paper sizes, byte helpers and browser downloads.
 
-The lanes do not import each other. See [docs/architecture.md](docs/architecture.md) for why, and [ROADMAP.md](ROADMAP.md) for what comes next.
+The lanes do not import each other. See [architecture](https://github.com/Pandaqi/pq-webprint/blob/main/docs/architecture.md) for why, and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Install
 
@@ -84,7 +84,7 @@ Returns `{ root, pages, pageCount, width, height, destroy() }`.
 - Scoped selectors start with `.webprint-output`; `html`, `:root` and `body` map onto the output root, which mirrors body classes.
 - Screen and conditional media stay as written.
 - `@charset` and `@import` are skipped in the injected copy. `@font-face` and `@keyframes` stay.
-- `@supports`, `@layer` and `@container` stay for print and are scoped in the preview copy.
+- Top-level `@supports`, `@layer` and `@container` blocks stay as written. Inside `@media print`, their inner rules get scoped preview copies.
 - Engine, CSS and geometry styles use `data-webprint-style="engine"`, `"css"` and `"geometry"`.
 
 ### Supported paged-media features
@@ -218,4 +218,4 @@ await pdf.download("My Game");
 - `bun run test:browser` — Chrome checks for pagination, breaks, isolation, printing and PDF output.
 - `bun run test:planned` — intended RED unit tests for not-yet-built roadmap features.
 - `bun run test:planned:browser` — intended RED browser tests for roadmap layout features.
-- `bun run benchmark` — real browser comparison against Paged.js and jsPDF; see [docs/benchmarks.md](docs/benchmarks.md).
+- `bun run benchmark` — real browser comparison against Paged.js and jsPDF; see [benchmarks](https://github.com/Pandaqi/pq-webprint/blob/main/docs/benchmarks.md).

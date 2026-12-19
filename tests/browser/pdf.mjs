@@ -136,6 +136,22 @@ export const runPdf = async ({ check, newPage, tempDir }) =>
         assert.equal(bytes.subarray(0, 8).toString("latin1"), "%PDF-1.4");
         assert.ok(bytes.subarray(-6).toString("latin1").startsWith("%%EOF"));
         assert.ok(bytes.toString("latin1").includes("/Filter /DCTDecode"), "default encoding should be JPEG");
+
+        const secondDownloadPromise = page.waitForEvent("download", { timeout: 15000 });
+        await page.evaluate(async () =>
+        {
+            const canvas = document.createElement("canvas");
+            canvas.width = 40;
+            canvas.height = 30;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#224466";
+            ctx.fillRect(0, 0, 40, 30);
+            const builder = new PQ_WEBPRINT.CanvasPdfBuilder({ pageWidth: 40, pageHeight: 30 });
+            await builder.addCanvas(canvas);
+            window.__downloadPromise2 = builder.download("already.pdf");
+        });
+        const secondDownload = await secondDownloadPromise;
+        assert.equal(secondDownload.suggestedFilename(), "already.pdf");
     });
     await context.close();
 };

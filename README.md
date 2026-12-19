@@ -72,8 +72,8 @@ await pdf.download("My Cards");
 ## Learn more
 
 - [Documentation](DOCS.md)
-- [Architecture decision](docs/architecture.md)
-- [Benchmarks against Paged.js and jsPDF](docs/benchmarks.md)
+- [Architecture decision](https://github.com/Pandaqi/pq-webprint/blob/main/docs/architecture.md)
+- [Benchmarks against Paged.js and jsPDF](https://github.com/Pandaqi/pq-webprint/blob/main/docs/benchmarks.md)
 - [Roadmap](ROADMAP.md)
 
 ## Development
@@ -89,4 +89,10 @@ bun run test:planned      # RED unit tests for roadmap features (expected to fai
 bun run test:planned:browser  # RED browser tests for roadmap layout features
 bun run benchmark         # measure against Paged.js and jsPDF
 bun run docs:build
+```
+
+`bun run benchmark` expects local reference builds at `../references/jspdf/dist/jspdf.umd.min.js` and `../references/pagedjs/dist/paged.polyfill.js`. Fetch the Paged.js 0.4.3 polyfill with:
+
+```sh
+curl -L -sS -o ../references/pagedjs/dist/paged.polyfill.js https://unpkg.com/pagedjs@0.4.3/dist/paged.polyfill.js
 ```

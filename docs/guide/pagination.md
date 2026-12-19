@@ -51,7 +51,7 @@ import { paginate, printPaged, collectStyles } from "@pandaqi/pq-webprint/pagina
 - **Splitting:** leaf blocks split at the last fitting line at a word boundary; split halves get `.webprint-split-to`/`.webprint-split-from`; ordered lists keep numbering; tables repeat `thead` and `colgroup`.
 - **Replaced elements:** images, SVG, canvas, etc. move whole instead of splitting.
 - **Media and scoping:** `@media print` stays for print and gets a `.webprint-output`-scoped copy for screen preview and measurement; `html`/`:root`/`body` map to the output root; body classes are mirrored.
-- **Conditional media and wrappers:** feature queries stay wrapped; `@supports`, `@layer`, `@container` are scoped in the preview copy.
+- **Conditional media and wrappers:** feature queries stay wrapped. Top-level `@supports`, `@layer`, `@container` stay as written; inside `@media print`, their inner rules get scoped preview copies.
 
 ## Not yet supported
 

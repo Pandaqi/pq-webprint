@@ -12,7 +12,7 @@ export const CODE_EXTENSIONS = new Set([".ts", ".mjs", ".js", ".mts"]);
 export const FORBIDDEN_CAST_TYPES = new Set(["any", "never", "unknown"]);
 export const LAYERS = [
     { level: 5, matches: (file) => file === "src/index.ts" || file === "src/global.ts" },
-    { level: 4, matches: (file) => ["src/paginate/index.ts", "src/paginate/paginate.ts", "src/paginate/print.ts", "src/pdf/index.ts"].includes(file) },
+    { level: 4, matches: (file) => ["src/paginate/index.ts", "src/paginate/paginate.ts", "src/paginate/print.ts", "src/pdf/index.ts"].includes(file) || file.startsWith("src/reader/") || file.startsWith("src/epub/") },
     { level: 3, matches: (file) => file.startsWith("src/paginate/flow/") },
     { level: 2, matches: (file) => ["src/paginate/types.ts", "src/paginate/dom.ts", "src/paginate/split.ts", "src/paginate/base-css.ts", "src/paginate/assets.ts"].includes(file) },
     { level: 1, matches: (file) => file.startsWith("src/pdf/") || file.startsWith("src/paginate/css/") },

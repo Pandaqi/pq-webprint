@@ -52,7 +52,7 @@ Ship one package with two independent lanes and a small shared core:
 - Fixed-layout EPUB builds from paginate pages (XHTML per `.webprint-page`) or PDF/canvas page images (reusing existing encoders).
 - Shared ZIP/XML primitives go in layer 0 so neither lane owns packaging.
 - If EPUB needs more pure image helpers from `/pdf`, move only those pure helpers to `src/shared`; do not make paginate import `/pdf`.
-- Planned RED tests already check the `buildReflowableEpub` and `buildFixedLayoutEpub` exports.
+- Planned RED tests check `mountReader`, `buildReflowableEpub` and `buildFixedLayoutEpub`, including ZIP/mimetype headers and required archive paths.
 
 ### PDF vector/text/transparency/PNG work
 
@@ -75,10 +75,8 @@ Ship one package with two independent lanes and a small shared core:
 | 1 | `src/pdf/*`, `src/paginate/css/*` |
 | 2 | paginate `types`, `dom`, `split`, `base-css`, `assets` |
 | 3 | `src/paginate/flow/*` |
-| 4 | `src/paginate/{index,paginate,print}.ts`, `src/pdf/index.ts`; planned `src/reader`, `src/epub` |
+| 4 | `src/paginate/{index,paginate,print}.ts`, `src/pdf/index.ts`; planned `src/reader`, `src/epub` (layer entries already in `scripts/lint/config.mjs`) |
 | 5 | `src/index.ts`, `src/global.ts` |
-
-Update `scripts/lint/config.mjs` layers when adding `src/reader` or `src/epub`.
 
 ## Consequences
 

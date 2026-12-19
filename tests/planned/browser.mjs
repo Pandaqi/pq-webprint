@@ -122,5 +122,47 @@ await harness.check("planned: flex rows split across pages instead of overflowin
     assert.equal(combined, data.expected, "flex row pagination must preserve text exactly");
 });
 
+await harness.check("planned: grid rows clamp to page height and preserve text", async () =>
+{
+    const data = await page.evaluate(async () =>
+    {
+        document.body.innerHTML = "";
+        const css = `
+            @page { size: 300px 180px; margin: 10px; }
+            body { margin: 0; font: 10px/12px sans-serif; }
+            p { margin: 0; }
+            .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 100px); gap: 10px; }
+        `;
+        const text = "Grid cell content that is long enough to wrap over several lines and overflow fixed row tracks. ";
+        const html = `<div class="grid">${Array.from({ length: 6 }, (_, i) => `<p>G${i + 1} ${text.repeat(3)}</p>`).join("")}</div>`;
+        const expected = (() =>
+        {
+            const holder = document.createElement("div");
+            holder.innerHTML = html;
+            return holder.textContent.replace(/\s+/g, "");
+        })();
+        const job = await window.PQ_WEBPRINT.paginate({ content: html, css, waitForAssets: false, isolate: "none" });
+        const pages = Array.from(job.root.querySelectorAll(".webprint-page"));
+        const info = pages.map((pageEl) =>
+        {
+            const content = pageEl.querySelector(".webprint-content");
+            const flow = pageEl.querySelector(".webprint-flow");
+            return {
+                contentHeight: content.getBoundingClientRect().height,
+                flowHeight: flow.getBoundingClientRect().height,
+                text: flow.textContent,
+            };
+        });
+        job.destroy();
+        return { info, expected };
+    });
+    for(const entry of data.info)
+    {
+        assert.ok(entry.flowHeight <= entry.contentHeight + 0.5, `grid flow height ${entry.flowHeight} exceeds content height ${entry.contentHeight}`);
+    }
+    const combined = data.info.map((entry) => entry.text.replace(/\s+/g, "")).join("");
+    assert.equal(combined, data.expected, "grid page pagination must preserve text exactly");
+});
+
 await context.close();
 await harness.finish();

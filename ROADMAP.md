@@ -6,7 +6,7 @@
 - Put pagination features in the paginate lane; keep `/pdf` free of DOM dependencies.
 - Reuse shared primitives rather than the other lane.
 - Planned features have RED tests now in `tests/planned/`. Turn them green as each feature lands.
-- See [docs/architecture.md](docs/architecture.md) for the one-vs-two framework decision and where these milestones fit.
+- See [architecture](https://github.com/Pandaqi/pq-webprint/blob/main/docs/architecture.md) for the one-vs-two framework decision and where these milestones fit.
 
 ## PDF milestone: a small general-purpose writer
 
@@ -16,9 +16,9 @@ Today `/pdf` covers full-page canvas/image documents. The next milestone adds ge
 
 - Add chainable methods to `PdfPage`: `moveTo`, `lineTo`, `curveTo`, `closePath`, `rect`, `roundedRect`, `circle`, `ellipse`, `fill`, `stroke`.
 - Add styles: `setFillColor`, `setStrokeColor`, `setLineWidth`, `setLineCap`, `setLineJoin`, `setDash`.
-- Emit standard PDF path operators into page content streams.
+- Emit standard PDF path operators (`m`, `l`, `c`, `h`, `re`, `f`, `S`, etc.) into page content streams.
 - Build paths as small serializable commands so unit tests do not need a DOM.
-- Acceptance: `tests/planned/pdf-planned.test.ts` vector test passes; unit tests check generated operators and numeric formatting.
+- Acceptance: `tests/planned/pdf-planned.test.ts` vector test calls the methods and verifies page content bytes change; unit tests check generated operators and numeric formatting.
 
 ### Text with standard 14 fonts
 
@@ -26,25 +26,26 @@ Today `/pdf` covers full-page canvas/image documents. The next milestone adds ge
 - Support Helvetica, Times and Courier families with regular/bold/italic/bold-italic, WinAnsi encoding, and no embedded font files.
 - Options: `x`, `y`, `font`, `size`, `color`, `align`, `lineHeight`, `maxWidth`.
 - Add width tables for wrapping, alignment and simple text boxes.
+- Draw text into content streams with `BT`/`Tf`/`Tj` (or `TJ`) and the actual text string; `measureText` returns a positive width.
 - Keep custom TrueType embedding as a later item.
-- Acceptance: planned text test passes; unit tests cover standard 14 font names, escaping, wrapping and width measurement.
+- Acceptance: planned text test draws text, checks the text/tokens in bytes and checks `measureText(...) > 0`; unit tests cover standard 14 font names, escaping, wrapping and width measurement.
 
 ### Transparency and direct PNG embedding
 
-- Add `PdfPage.setAlpha(alpha)` backed by graphics-state dictionaries (`/CA`, `/ca`); save/restore state around alpha changes.
-- Add `encodePng(rgba, width, height, options?)` and `PdfDocument.addPng(pngBytes, options?)`.
+- Add `PdfPage.setAlpha(alpha)` backed by graphics-state dictionaries; content streams reference `/ExtGState` with `/CA` and `/ca` values.
+- Add `encodePng(rgba, width, height, options?)` returning PNG bytes (signature `89 50 4E 47 0D 0A 1A 0A`) and `PdfDocument.addPng(pngBytes, options?)` returning an image handle that `PdfPage.drawImage` accepts and embeds with FlateDecode.
 - Embed non-interlaced 8-bit RGB/RGBA PNGs by reading IHDR/IDAT chunks, reusing Flate and PNG predictors, and using `/SMask` for alpha.
 - Fall back to browser canvas decoding for interlaced or unusual PNGs.
 - Transparency and PNG embedding share the alpha/soft-mask path; reuse `encodeRgbLossless` and `buildPrintGeometry`-style pure helpers where possible.
-- Acceptance: planned transparency/PNG/preset test passes; tests verify `/ExtGState`, `/SMask`, PNG Chunk parsing and output bytes in two PDF readers.
+- Acceptance: planned test calls `setAlpha` and checks `/ExtGState` + alpha value, calls `encodePng` and checks the PNG signature, passes the bytes to `addPng` + `drawImage` and checks `/Subtype /Image` + `/Filter /FlateDecode`; tests verify `/SMask`, PNG chunk parsing and output bytes in two PDF readers.
 
 ### Page presets, templates, outlines and links
 
-- Export `pdfPagePreset(name, orientation?)` returning a points size from shared paper data (A4, Letter, etc.).
-- Add reusable templates: `PdfDocument.addTemplate(page)` and `PdfPage.drawTemplate(handle, options)`.
-- Add document outlines/bookmarks: `PdfDocument.addOutline({ title, pageIndex, y? })`.
-- Add links: `PdfPage.addLinkAnnotation({ x, y, width, height, target })` for internal page targets or URLs.
-- Acceptance: planned preset/outline/link tests pass; tests validate catalog `/Outlines`, annotation dictionaries and destination pages.
+- Export `pdfPagePreset(name, orientation?)` returning `{ width, height, unit: "pt" }` from shared paper data; for example `pdfPagePreset("a4", "landscape")` gives about `841.89 x 595.28`.
+- Add reusable templates: `PdfDocument.addTemplate(page)` returns a handle; `PdfPage.drawTemplate(handle, { x?, y? })` emits a Form XObject with `/Subtype /Form`.
+- Add document outlines/bookmarks: `PdfDocument.addOutline({ title, pageIndex, y? })` writes a catalog `/Outlines` tree.
+- Add links: `PdfPage.addLinkAnnotation({ x, y, width, height, target })` with `target: { pageIndex, y? } | { url }`; page resources include `/Annots` and annotation dictionaries use `/Subtype /Link`.
+- Acceptance: planned preset/outline/link/template tests call the APIs and check sizes and PDF bytes markers; tests validate destination pages.
 
 ## Pagination extras
 
@@ -83,7 +84,7 @@ Today `/pdf` covers full-page canvas/image documents. The next milestone adds ge
 
 - Multi-column flow: honor `column-count`/`column-gap` while paginating so column content never overflows the page content height and text is preserved exactly.
 - Flex/grid rows: split rows across pages when allowed instead of overflowing; keep rows unbreakable only when `break-inside: avoid` applies.
-- Planned browser checks in `tests/planned/browser.mjs` cover footnote markers/area, multi-column height and text conservation, and flex row splitting (RED now with `bun run test:planned:browser`).
+- Planned browser checks in `tests/planned/browser.mjs` cover footnote markers/area, multi-column height and text conservation, flex row splitting, and grid row clamping (RED now with `bun run test:planned:browser`).
 - Acceptance: planned browser checks turn green; existing browser checks stay green.
 
 ## Reader mode: a small readable-story widget
@@ -145,7 +146,8 @@ Goal: one EPUB module that packages content from either lane, without adding a t
 - Add subpath `@pandaqi/pq-webprint/epub` exporting `buildReflowableEpub` and `buildFixedLayoutEpub`.
 - Planned test: `tests/planned/reader-epub.test.ts` checks both exports (RED now).
 - Add shared layer-0 packaging primitives: `src/shared/zip.ts` (CRC32, store and optional deflate, deterministic timestamps) and `src/shared/xml.ts` (escaping/attributes).
-- EPUB container rules: uncompressed `mimetype` first, `META-INF/container.xml`, content OPF, EPUB 3 `nav.xhtml`, and `toc.ncx` compatibility.
+- EPUB container paths: uncompressed `mimetype` first (local header method 0, bytes `application/epub+zip`), `META-INF/container.xml`, `EPUB/package.opf`, EPUB 3 `EPUB/nav.xhtml`, and `EPUB/toc.ncx` compatibility.
+- `buildReflowableEpub` and `buildFixedLayoutEpub` both return a `Uint8Array` (or Promise of it) ZIP archive.
 - Validate with an independent unzip/XML reader in tests.
 
 ### Reflowable EPUB (paginate/reader side)
@@ -153,22 +155,29 @@ Goal: one EPUB module that packages content from either lane, without adding a t
 `buildReflowableEpub({ title, author?, language?, identifier?, chapters, css?, coverImage?, metadata? })`
 
 - Chapters accept sanitized HTML or Markdown, reusing reader source adapters.
-- Build one XHTML document per chapter, OPF metadata and spine, nav TOC, optional CSS, cover and local images.
+- Build one XHTML document per chapter (`EPUB/chapter-1.xhtml`, ...), OPF metadata and spine, nav TOC, optional CSS, cover and local images.
 - Escape XML, make content self-contained, and keep reading order and heading anchors.
-- Acceptance: tests unzip the archive, check `mimetype` is first/stored, validate OPF spine/nav, and assert chapter text and sanitized markup.
+- Acceptance: planned test builds a minimal book, checks ZIP local header signature, `mimetype` is first/stored, and `META-INF/container.xml`/`EPUB/package.opf`/`EPUB/nav.xhtml` exist; full tests unzip, validate OPF spine/nav, and assert chapter text and sanitized markup.
 
 ### Fixed-layout EPUB (both lanes)
 
 `buildFixedLayoutEpub({ title, author?, language?, identifier?, pageWidth, pageHeight, pages, css?, metadata? })`
 
+- `pages` for the canvas/PDF lane: `{ image: Uint8Array | EncodedImage; alt?: string }[]`; `Uint8Array` images are detected as PNG or JPEG by signature and embedded; each becomes `EPUB/page-1.xhtml`, `EPUB/page-2.xhtml`, ... with a full-page image.
 - Paginate lane source: accept a `PagedDocument` or `.webprint-page` DOM pages; serialize each page to XHTML with page viewport metadata, scoped CSS, fonts/images, margin boxes and spread hints (`page-spread-left`/`page-spread-right`).
-- PDF/canvas lane source: accept canvas/image pages or an encoded page list; render one image/SVG XHTML page per canvas using existing JPEG/PNG encoders and shared bytes.
 - OPF sets `rendition:layout pre-paginated`, viewport dimensions, spine order and `rendition:spread`.
 - Share ZIP/XML helpers and metadata naming with the PDF lane where practical; move pure image encoding helpers to shared only when both lanes need them.
-- Acceptance: tests build fixed-layout EPUB from both a paged HTML fixture and canvas pages, unzip and check viewport meta, page count/spine order, embedded images and shared structure.
+- Acceptance: planned test builds a minimal archive from a 1x1 PNG page and checks ZIP/mimetype/OPF/`page-1.xhtml` bytes; full tests cover both a paged HTML fixture and canvas pages with an independent unzip/XML reader.
 
 ### Testing and docs
 
 - Planned tests turn green first; add unit tests for zip/XML and EPUB structure.
 - Add browser checks that unzip and parse the generated EPUB (independent parser, not only our own writer).
 - Document both builders in `DOCS.md` and the VitePress guide when implemented.
+
+## Not planned for now
+
+- Custom font embedding/subsetting, PDF encryption, signatures, forms, JavaScript and attachments.
+- Page floats and running elements beyond `string-set` and margin boxes; full arbitrary CSS grid fragmentation.
+- Formats other than the browser print path, PDF and EPUB.
+- These stay out of scope unless a concrete use case makes them worth a new milestone.
