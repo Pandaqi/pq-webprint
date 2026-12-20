@@ -5,11 +5,13 @@ import { buildEpubBook } from "./epub-book";
 import { buildPdfBook } from "./pdf-book";
 import type {
     BookBuildResult, BookOutputFormat, BookReaderOutput, BuildBookOptions, PrintConfig, ResolvedBook,
-} from "./types";
+} from "./core/types";
 
-export type * from "./types";
+export type * from "./core/types";
 export { resolveBook } from "./content";
-export { applyLocale, cloneValue, inferLocaleFromName, interpolateTemplate, mergePrintConfigs, mergeObjects, parsePrintConfig, resolveBookMetadata, resolveStrings, validatePrintConfig } from "./merge";
+export { applyLocale, cloneValue, inferLocaleFromName, interpolateTemplate, mergePrintConfigs, mergeObjects, parsePrintConfig, resolveBookMetadata, resolveStrings } from "./core/merge";
+export { normalizePrintConfig } from "./core/normalize";
+export { validatePrintConfig } from "./core/validate";
 export { loadPrintConfig, stringifyPrintConfig, type LoadPrintConfigOptions } from "./load";
 export { parseChapterBlocks, parseDataUrl, parseInlineRuns } from "./pdf-blocks";
 export { buildPdfBook } from "./pdf-book";

@@ -1,0 +1,107 @@
+Metadata-Version: 2.4
+Name: bookpipe
+Version: 0.1.0
+Summary: Config-driven pipeline for covers, PDF, EPUB, wraparound files and store listings.
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: pillow
+Requires-Dist: pymupdf
+Provides-Extra: stores
+Requires-Dist: playwright; extra == "stores"
+
+# bookpipe
+
+One JSON file describes a book. `bookpipe` builds its local files and can fill
+Draft2Digital and Amazon KDP forms up to the final Publish page.
+
+```bash
+bookpipe validate path/to/my-book.printconfig
+bookpipe plan     path/to/my-book.printconfig
+bookpipe build    path/to/my-book.printconfig
+bookpipe fill     path/to/my-book.printconfig --dry-run
+bookpipe fill     path/to/my-book.printconfig --platform all
+bookpipe run      path/to/my-book.printconfig --fill
+bookpipe browser  kdp
+```
+
+`build` makes the front cover, interior PDF, EPUB, print wraparound files and
+`publish.json` listing. `fill` starts the store browser when needed, fills the
+configured editions and stops before Publish, Release or Submit. No config
+setting turns that guard off.
+
+## Install
+
+Python 3.11 or newer is needed. The local chain also needs Pandoc and Google
+Chrome. Fill needs Playwright (`pip install "bookpipe[stores]"`). It drives a
+normal Chrome window, so no Playwright browser download is needed.
+
+```bash
+python -m pip install ./bookpipe
+```
+
+For a local checkout without installing, run from the project root:
+
+```bash
+PYTHONPATH=bookpipe python -m bookpipe build examples/standalone-book/standalone-book.printconfig
+```
+
+## Layout
+
+```text
+bookpipe/
+  pyproject.toml
+  bookpipe/
+    config/     schema, defaults, loader, validation
+    sources/    source adapters (markdown is built in)
+    render/     PDF and EPUB renderers
+    cover/      cover, plain theme and wrap measurements
+    listing/    publish.json generation and prices
+    stores/     D2D/KDP forms, browser, login, guards, state
+    runner.py   stages in order with input fingerprints
+    cli.py      command line
+  docs/
+    config-reference.md
+    agent-guide.md
+    recipes.md
+  tests/
+```
+
+The core is generic: no project names, series names, art or store text live in
+`bookpipe/bookpipe/`. A project adds those through `bookpipe.project.json`, a
+theme plugin, an adapter plugin and per-book configs.
+
+## Project file
+
+`bookpipe.project.json` sits at the project root. The loader finds it by
+walking up from the config. It sets `outputDir`, `storeDir`, plugin modules,
+shared themes, default store locales and category paths. See
+`docs/config-reference.md`.
+
+## Config and store profile
+
+A public `<id>.printconfig` holds identity, source, languages, layout switches
+and cover settings. Store-only data (description, keywords, categories, ISBNs,
+prices, print options, platform editions) can live in the same file or in
+`store/<id>.printconfig`, outside the public website repository.
+
+`manifest.json` and `publish.json` are generated. Do not edit them by hand:
+`build` stops when a recorded output changes, and `fill` stops when
+`publish.json` differs from the config. Move the value into the config and
+build again.
+
+## Store safety
+
+- Fill stops at any page with a final Publish, Release or Submit action, and
+  never clicks one.
+- A Draft2Digital page with `0 change tokens` is published; fill stops there.
+- KDP has one bookshelf entry per book and language. A missing title needs
+  `publish.kdp.allowCreateNew` in the config or `--create` on the command line.
+- D2D wraparounds use the D2D template and are checked against its size
+  before upload.
+
+## Docs
+
+- `docs/config-reference.md`: every config, project and store field.
+- `docs/agent-guide.md`: short rules for an automated agent.
+- `docs/recipes.md`: common changes with config snippets.
+- `bookpipe/config/schema.json`: JSON Schema for the book config.

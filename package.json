@@ -26,6 +26,9 @@
     "pandaqi"
   ],
   "sideEffects": false,
+  "bin": {
+    "pq-webprint": "./dist/config/cli.js"
+  },
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -105,6 +108,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "bun run scripts/require-dist.mjs",
     "test": "bun test tests",
+    "test:python": "python -m unittest discover -s python/tests",
     "test:browser": "bun tests/browser/check.mjs",
     "benchmark": "bun run scripts/benchmark.mjs",
     "prepublishOnly": "bun run build",

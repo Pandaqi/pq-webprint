@@ -55,6 +55,8 @@
 
 ### Book config and editor
 
+- One repository and one `.printconfig` format for the TypeScript package and the Python `bookpipe` package in `python/`: shared schema in `python/bookpipe/config/schema.json`, shared conformance fixtures in `fixtures/`, `formatVersion`/`version`, top-level `pdf`/`epub`/`reader` blocks with legacy `outputs.*` aliases, `source` content adapters, `languages` overlays, `injections` snippets and cross-runtime `hooks` selection.
+- Node CLI `pq-webprint` (`validate`, `plan [--json]`, `build [--out DIR] [--lang CODE] [--format pdf,epub,reader]`) and CI workflow for both suites; the release workflow also publishes `bookpipe` to PyPI when a `PYPI_TOKEN` secret exists.
 - `.printconfig`/`.webprintconfig` JSON format: metadata, chapters (files or inline), shared style/features, per-format `outputs`, `strings`, `locales`, `include`/`extends` inheritance with deep merge, locale chapter overlays, template interpolation and cycle errors.
 - JS hook modules (`beforeBuild`, `transformChapter`, `afterPdfPage`, `beforeEpub`) loaded in the browser or dynamically in Node; Node entry `@pandaqi/pq-webprint/config/node` loads configs, chapters, CSS, images and hooks from disk.
 - `buildBook` exports PDF, EPUB and reader output from one config; `outputs` selects formats. Token-based PDF flow renderer supports covers, TOC with leaders/links, outlines, header/footer, images and inline formatting.

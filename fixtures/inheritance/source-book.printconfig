@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "extends": "base/source.printconfig",
+  "id": "source-child",
+  "metadata": {"subtitle": "Source Child"}
+}

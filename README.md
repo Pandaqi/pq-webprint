@@ -11,6 +11,8 @@ Use two supported paths.
 - **Paginate**: turn HTML + paged-media CSS into a printable file, properly formatted.
 - **Code**: turn JS + raw code/data into a printable file, properly formatted. 
 
+One repository holds two packages that share one `.printconfig` format: this TypeScript package and the Python `bookpipe` package in `python/`. The TypeScript side adds the browser editor, web reader and fixed-layout EPUB; the Python side adds MuPDF PDF output, cover and wraparound rendering, store listings and Draft2Digital/KDP form fill. A package release bumps both package versions, publishes npm and, when a `PYPI_TOKEN` secret exists, publishes the Python package to PyPI from the same tag. Shared conformance fixtures live in `fixtures/`.
+
 Pick from three supported output formats.
 
 - **PDF**: images, vectors, text, fonts, forms, links, outlines and encryption.
@@ -185,7 +187,15 @@ import { buildBookFromFiles } from "@pandaqi/pq-webprint/config/node";
 const result = await buildBookFromFiles("moon.printconfig", { baseDir: "books" });
 ```
 
-Put locales in the same file under `locales` or use one config file per language, such as `moon.nl.printconfig`. Hooks stay in separate JS modules referenced by `hooks`.
+Put locales in the same file under `locales` or use one config file per language, such as `moon.nl.printconfig`. The shared format also accepts top-level `pdf`, `epub` and `reader` blocks, `languages`, `source` parts, `injections` snippets and combined `hooks` lists; the loaders normalize legacy keys and pick the runtime's own hook module. A Node CLI ships with the package:
+
+```sh
+bunx pq-webprint validate moon.printconfig
+bunx pq-webprint plan moon.printconfig --json
+bunx pq-webprint build moon.printconfig --out out --format pdf,epub,reader
+```
+
+See [the config guide](docs/guide/config.md) for the full key list and the cross-language comparison.
 
 
 ## Edit in the browser
@@ -244,7 +254,8 @@ bun install
 bun run lint
 bun run typecheck
 bun run build
-bun run test              # unit tests
+bun run test              # TypeScript unit tests
+bun run test:python       # Python bookpipe tests (pip install -e ./python first)
 bun run test:browser      # real Chrome checks (build first)
 bun run benchmark         # measure against Paged.js and jsPDF
 bun run docs:build

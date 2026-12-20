@@ -5,7 +5,7 @@ import type { PdfColor, PdfImageHandle, PdfPage } from "../pdf";
 import { parseDataUrl, parseChapterBlocks, type PdfBlock, type PdfInlineRun } from "./pdf-blocks";
 import type {
     BookHooks, PrintConfigHeaderFooter, PrintConfigPdf, ResolvedBook, ResolvedChapter,
-} from "./types";
+} from "./core/types";
 
 export interface PageBox { width: number; height: number; }
 export interface Margins { top: number; right: number; bottom: number; left: number; }

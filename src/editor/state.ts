@@ -1,9 +1,9 @@
 import { buildBook } from "../config/index";
 import { loadPrintConfig } from "../config/load";
-import { cloneValue, parsePrintConfig } from "../config/merge";
+import { cloneValue, parsePrintConfig } from "../config/core/merge";
 import type {
     BookBuildResult, BookFileMap, BookFileValue, BookHooks, BookOutputFormat, PrintConfig,
-} from "../config/types";
+} from "../config/core/types";
 import type { EditorFilesInput, EditorFormat } from "./types";
 
 export type EditorValue = object | string | number | boolean | null | undefined;

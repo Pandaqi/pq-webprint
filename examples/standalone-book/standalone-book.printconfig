@@ -1,0 +1,55 @@
+{
+  "formatVersion": 1,
+  "id": "standalone-example",
+  "author": "Example Author",
+  "source": {
+    "adapter": "markdown",
+    "root": "book",
+    "title": "The Small Lantern",
+    "subtitle": "A tiny example book",
+    "series": "Example Series",
+    "seriesNumber": 1,
+    "blurb": "A short example book with two chapters, a poem, custom styling, a snippet and a hook. It uses only the plain theme and needs no project files.",
+    "parts": [
+      {
+        "title": "First Light",
+        "blurb": "A small lantern wakes up in a quiet workshop.",
+        "poemFile": "front/poem.md",
+        "chapters": [
+          { "file": "chapters/01.md" },
+          { "file": "chapters/02.md" }
+        ]
+      }
+    ]
+  },
+  "languages": {
+    "en": { "slug": "standalone-example" }
+  },
+  "pdf": {
+    "theme": "plain",
+    "frontMatter": ["title", "copyright", "toc"],
+    "css": ["styles/book.css"],
+    "toc": { "pageNumbers": true, "icons": false }
+  },
+  "epub": {
+    "theme": "plain",
+    "frontMatter": ["title", "copyright"],
+    "css": ["styles/book.css"],
+    "cover": true
+  },
+  "cover": {
+    "theme": "plain",
+    "editions": ["front", "paperback", "hardcover"],
+    "platforms": ["kdp", "d2d"]
+  },
+  "injections": [
+    {
+      "slot": "afterFrontMatter",
+      "file": "snippets/note.html",
+      "format": "html"
+    }
+  ],
+  "hooks": {
+    "module": "hooks.py"
+  }
+}

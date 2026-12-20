@@ -1,0 +1,2 @@
+[console_scripts]
+bookpipe = bookpipe.cli:main

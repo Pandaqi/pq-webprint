@@ -1,6 +1,6 @@
 # Book config
 
-One `.printconfig` (or `.webprintconfig`) JSON file can define a whole book: metadata, chapters, style, enabled outputs and hooks. The same config builds PDF, EPUB and reader output.
+One `.printconfig` (or `.webprintconfig`) JSON file can define a whole book: metadata, chapters, style, enabled outputs and hooks. The same config builds PDF, EPUB and reader output in TypeScript, and PDF and EPUB output in the Python `bookpipe` package. Both packages live in this repository and share this format, its schema and the fixtures under `fixtures/`.
 
 ```ts
 import { buildBook } from "@pandaqi/pq-webprint/config";
@@ -16,11 +16,21 @@ const result = await buildBook({
 
 `buildBook` accepts a config URL, a JSON string or a config object. For local Node paths, use `buildBookFromFiles` from `@pandaqi/pq-webprint/config/node`. `result` contains `config`, `locale`, `metadata`, `chapters`, `coverImage` and the requested `pdf`, `epub` and `reader` outputs.
 
+From the command line, the package installs a `pq-webprint` binary:
+
+```bash
+pq-webprint validate path/to/book.printconfig
+pq-webprint plan path/to/book.printconfig --lang nl
+pq-webprint build path/to/book.printconfig --out out --lang nl --format pdf,epub,reader
+```
+
+`build` writes `<slug>.pdf`, `<slug>.epub` and `<slug>.reader.json` into `--out` (default `./out`). `plan --json` prints the resolved config summary as JSON.
+
 ## Minimal config
 
 ```json
 {
-    "version": 1,
+    "formatVersion": 1,
     "metadata": {
         "title": "The Moon Garden",
         "author": "Pandaqi",
@@ -35,11 +45,9 @@ const result = await buildBook({
         "lineHeight": 1.5,
         "colors": { "text": "#222222", "accent": "#b4532a" }
     },
-    "outputs": {
-        "pdf": { "page": { "preset": "a5", "margin": "18mm" } },
-        "epub": { "layout": "reflowable" },
-        "reader": { "theme": "sepia", "mode": "paged" }
-    }
+    "pdf": { "page": { "preset": "a5", "margin": "18mm" } },
+    "epub": { "layout": "reflowable" },
+    "reader": { "theme": "sepia", "mode": "paged" }
 }
 ```
 
@@ -47,22 +55,61 @@ Chapter entries accept `id`, `file`, `title`, `format` (`auto`, `markdown`, `tex
 
 ## Keys
 
+The canonical format uses one top-level key per output. Legacy `outputs.pdf`, `outputs.epub` and `outputs.reader` blocks are still accepted as an alias and merged under the top-level keys (top-level wins). `version` is accepted as an alias for `formatVersion`.
+
 | Key | Purpose |
 | --- | --- |
-| `version` | Must be `1` when present. |
+| `formatVersion` | Must be `1` when present. `version` is an alias. |
+| `id` | Output slug. Derived from the title when missing. |
 | `extends`, `include` | Config files merged before this one. Strings or arrays. |
 | `metadata` | `title`, `subtitle`, `author`, `language`, `languages`, `description`, `keywords`, `identifier`, `publisher`, `rights`, `edition`, `cover`. |
+| `source` | Source adapter settings. `adapter: "content"` uses `content`; `root`, `parts` and `chapters` derive chapters when `content` is empty. Markdown and project adapters read their own keys. |
 | `content` | `chapters`, `frontMatter`, `backMatter`; each entry has a file or inline content. |
-| `style` | Shared `fontFamily`, `fontSize`, `lineHeight`, `paragraphSpacing`, `colors` and `css` or `cssFiles`. |
+| `style` | Shared `fontFamily`, `fontSize`, `lineHeight`, `paragraphSpacing`, `colors` and shared `css` or `cssFiles` (`styleCss`). |
 | `features` | Shared switches: `cover`, `toc`, `outline`. |
-| `outputs.pdf` | `enabled`, `page` (`preset`, `orientation`, `width`, `height`, `unit`, `margin`, `margins`), `typography`, `header`, `footer`, `pageNumbers`, `cover`, `toc`, `outline`, `chapterPageBreaks`, `encryption`. |
-| `outputs.epub` | `enabled`, `layout` (`reflowable` or `fixed`), `spread`, `cover`, `toc`, `css`, `cssFiles`, `identifier`, `metadata`, `pageWidth`, `pageHeight`. |
-| `outputs.reader` | `enabled`, `theme`, `fontSize`, `controls`, `progress`, `mode` (`scroll` or `paged`), `height`, `persistKey`. |
-| `hooks` | Hook object, module path or array of module paths. |
+| `pdf` | `enabled`, `theme`, `trim`, `page` (`preset`, `orientation`, `width`, `height`, `unit`, `margin`, `margins`), `margins` (inches: `outer`, `inner`, `top`, `bottom`), `typography`, `header`, `footer`, `pageNumbers`, `cover`, `toc` (boolean or `{ enabled, pageNumbers, icons }`), `outline`, `chapterPageBreaks`, `encryption`, `css`, `cssFiles`, `inlineCss` (PDF-only), `dropCaps`, `runningHeaders`, `rectoStarts`, `fonts`, `frontMatter`. |
+| `epub` | `enabled`, `theme`, `layout` (`reflowable` or `fixed`), `spread`, `cover`, `toc` (boolean or `{ enabled, depth, visible }`), `css`, `cssFiles`, `inlineCss` (EPUB-only), `identifier`, `metadata`, `pageWidth`, `pageHeight`, `embedFonts`, `splitLevel`, `dropCaps`, `frontMatter`. |
+| `reader` | `enabled`, `theme`, `fontSize`, `controls`, `progress`, `mode` (`scroll` or `paged`), `height`, `persistKey`. |
+| `languages` | Per-language `slug`, `title`, `subtitle`, `source` overlay, `content` overlay and `store` (`title`, `subtitle`, `description`, `keywords`, `publisher`, ...). |
 | `strings` | Named text values for templates and defaults such as `tocTitle`. |
 | `locales` | Per-language overlay blocks: `{ "nl": { "metadata": { "title": "..." } } }`. |
+| `hooks` | Hook object, module path, array of paths or `{ "module": "..." }`. The Python pipeline picks the Python module; the TypeScript pipeline picks `.js`/`.mjs`/`.cjs` entries. |
+| `injections` | Snippets: `{ "slot": "beforeChapter", "file": "note.html", "format": "html" }`. Slots: `head`, `beforeFrontMatter`, `afterFrontMatter`, `beforeToc`, `afterToc`, `beforePart`, `afterPart`, `beforeChapter`, `afterChapter`, `afterBody`. |
+| `cover`, `publish` | Cover and store settings. The Python `bookpipe` pipeline uses them for wraparounds, store listings and form fill. |
+| `projectFile`, `storeProfile` | Python-only project and store profile paths. |
 
 PDF typography keys: `font`, `boldFont`, `italicFont`, `headingFont`, `headingBoldFont`, `fontSize`, `lineHeight`, `paragraphSpacing`, `headingScale`, `align`, `textColor`, `headingColor`, `mutedColor`.
+
+### Shared normalization
+
+`normalizePrintConfig(config, locale?)` (exported from `@pandaqi/pq-webprint/config`) maps the shared format to the pipeline shape. Both loaders run it:
+
+- `version` becomes `formatVersion`; `outputs.*` merges into top-level `pdf`/`epub`/`reader`.
+- Missing `id` is derived from `metadata.title`.
+- `source.chapters` or `source.parts` fill `content.chapters` when `content` is empty. String entries become chapter files; `source.root` is prepended.
+- `languages[locale].title` and `subtitle` override the base values for that locale; `languages[locale].store` fills missing `title`, `subtitle`, `author`, `description`, `keywords` and `publisher`. `languages[locale].source` overlays `source` and `languages[locale].content` overlays content chapters. A `locales[locale]` block applies after that, so `locales[locale].metadata.title` beats `languages[locale].title`.
+- `style.css` (string) and `style.cssFiles` are shared CSS (`styleCss`). Output CSS stays separate: `pdf.css` arrays and `pdf.cssFiles` become `outputs.pdf.cssFiles`, `pdf.css` strings and `pdf.inlineCss` become `outputs.pdf.inlineCss` (`pdfCss`); `epub.css` arrays and `epub.cssFiles` become `outputs.epub.cssFiles`, `epub.css` strings and `epub.inlineCss` become `outputs.epub.css` (`epubCss`).
+- `pdf.trim` fills `pdf.page` when it has no preset or size. `pdf.margins` in inches becomes `page.margins` in points when no page margin is set.
+- `pdf.toc` and `epub.toc` accept booleans or objects with `enabled`; an explicit `pdf.toc` or `epub.toc` overrides `features.toc: false`, which turns off TOC for outputs without their own setting.
+- `hooks` keeps `.js`/`.mjs`/`.cjs` entries for TypeScript, or the first other module (or `{ "module": "..." }`) for Python.
+
+## Cross-language support
+
+Both pipelines build the same canonical config for PDF and reflowable EPUB, and both read `style`, languages, `locales`, inheritance, snippets and hooks. Small differences remain:
+
+| Area | TypeScript (`@pandaqi/pq-webprint`) | Python (`bookpipe`) |
+| --- | --- | --- |
+| PDF engine | Own DOM-free PDF flow renderer | MuPDF-based PDF renderer with browser cover render |
+| Output CSS | Shared `styleCss` and EPUB CSS feed the EPUB builder; native PDF flow renders from `style` and `typography` fields | Shared CSS plus `pdf`/`epub` CSS files and inline CSS apply to their output |
+| Source | `source.root`, `parts` and `chapters` derive content; no project adapters | Same derivation plus project adapters and `projectFile`/`storeProfile` |
+| EPUB | Reflowable and fixed layout | Reflowable only (`layout: "fixed"` is rejected) |
+| Reader | Mountable web reader and reader output | No reader output |
+| Editor | Browser editor UI | No editor UI |
+| Store fill, covers, wraparound, listings | No | Playwright fill for D2D and KDP, cover engine, wraparounds, `publish.json` |
+| Hooks | JS module functions `beforeBuild`, `transformChapter`, `afterPdfPage`, `beforeEpub` | Python functions `transform_book`, `pdf_head`, `pdf_slot`, `epub_css`, `epub_slot`, `after_artifact` |
+| Injections | Renders `beforeChapter`, `afterChapter`, `beforeFrontMatter`, `afterFrontMatter` and `afterBody`; other slots are ignored | Renders every slot |
+| Placeholders in snippets | `{{title}}`, `{{subtitle}}`, `{{author}}`, `{{language}}`, `{{chapter}}`, `{{part}}` (empty) | Also `{{series}}`, `{{series_number}}`, `{{cycle}}`, `{{number}}` |
+| `projectFile`, `storeProfile`, `publish`, `cover` | Kept in config, not used for building | Used by build stages and store fill |
 
 ## Inheritance
 
@@ -77,6 +124,8 @@ PDF typography keys: `font`, `boldFont`, `italicFont`, `headingFont`, `headingBo
 
 Objects merge deeply. Arrays replace earlier arrays, except chapter arrays in a locale overlay: entries merge by `id`, entries without a matching id overlay by position, and extra entries append. `hooks` values combine into one pipeline.
 
+In inherited fragments, relative `source.root` and `source.parts`/`source.chapters` paths rebase against the file that names them; chapter entries (strings or objects) stay relative to their `source.root`.
+
 ## Languages
 
 Pick a language in one of three ways:
@@ -88,10 +137,14 @@ Pick a language in one of three ways:
 ```json
 {
     "metadata": { "title": "The Moon Garden", "series": "Garden Tales" },
+    "languages": {
+        "en": { "slug": "moon-garden", "store": { "keywords": ["fantasy"] } },
+        "nl": { "slug": "maantuin", "title": "De Maantuin", "subtitle": "Een tuinverhaal" }
+    },
     "strings": { "tocTitle": "Contents of {{series}}" },
     "locales": {
         "nl": {
-            "metadata": { "title": "De Maantuin" },
+            "metadata": { "description": "Een verhaal over een tuin." },
             "strings": { "tocTitle": "Inhoud van {{series}}" },
             "content": {
                 "chapters": [{ "id": "chapter-1", "file": "h1.nl.md", "title": "Hoofdstuk 1" }]
@@ -101,11 +154,13 @@ Pick a language in one of three ways:
 }
 ```
 
+`languages[locale].title` and `subtitle` override the base title and subtitle for that locale. `languages[locale].store` fills missing `keywords`, `publisher`, `subtitle` and `description` metadata.
+
 <code v-pre>{{field}}</code> templates read metadata fields, `strings` keys and (in CSS) style tokens such as <code v-pre>{{colors.accent}}</code>, <code v-pre>{{style.fontFamily}}</code>, <code v-pre>{{style.fontSize}}</code> and <code v-pre>{{style.lineHeight}}</code>. Reader output also uses `tocTitle` and other localized strings.
 
-## Hooks
+## Hooks and snippets
 
-Hooks live in separate JavaScript modules so configs stay valid JSON. Export functions directly or from a default export:
+Hooks live in separate modules so configs stay valid JSON. JavaScript modules in the TypeScript pipeline export functions directly or from a default export:
 
 ```js
 export function beforeBuild(context) { context.chapters[0].html += "<p>Note</p>"; }
@@ -114,9 +169,20 @@ export function afterPdfPage(info, context) { info.page.drawText(context.strings
 export function beforeEpub(options, context) { options.css = `${options.css ?? ""}\np { orphans: 2; }`; }
 ```
 
-Set `"hooks": "hooks.js"` or an array in the config. In JavaScript, pass live hook functions with `buildBook({ config, hooks: { transformChapter } })`.
+Set `"hooks": "hooks.js"`, an array, or `{ "module": "hooks.js" }`. A shared config can list both `"hooks.js"` and `"hooks.py"`; each pipeline picks its own file. In JavaScript, pass live hook functions with `buildBook({ config, hooks: { transformChapter } })`.
 
 Hook context has `config`, `metadata`, `strings` and `locale`. `beforeBuild` also receives the mutable `chapters` array. `afterPdfPage` receives `doc`, `page`, `pageIndex`, `pageNumber` and `chapterTitle`.
+
+Snippets in `injections` use `{{title}}`, `{{subtitle}}`, `{{author}}`, `{{language}}`, `{{chapter}}` (chapter title) and `{{part}}`. HTML snippets escape values; Markdown snippets keep them as text and convert to HTML. Snippets run after chapter transforms.
+
+```json
+{
+    "injections": [
+        { "slot": "beforeChapter", "file": "notes/chapter-note.html" },
+        { "slot": "afterBody", "file": "notes/afterword.md", "format": "markdown" }
+    ]
+}
+```
 
 ## API
 
@@ -129,6 +195,7 @@ import {
     buildReaderOutput,
     resolveBook,
     validatePrintConfig,
+    normalizePrintConfig,
     parsePrintConfig,
     stringifyPrintConfig,
 } from "@pandaqi/pq-webprint/config";
@@ -141,10 +208,10 @@ const config = await loadPrintConfigFromFiles("moon.printconfig", { baseDir: "bo
 const result = await buildBookFromFiles("moon.printconfig", { baseDir: "books", outputs: ["pdf", "epub"] });
 ```
 
-- `loadPrintConfig(source, { locale, baseUrl, sourceName, loadText })` loads a URL, JSON string or config object, resolves includes/parents and applies the locale.
+- `loadPrintConfig(source, { locale, baseUrl, sourceName, loadText })` loads a URL, JSON string or config object, resolves includes/parents, normalizes the shared format and applies the locale.
 - `buildBook({ config, locale, files, loadText, loadBytes, hooks, loadHooksModule, outputs })` resolves the book and builds outputs. `config` is a URL, JSON string or config object. `files` maps names to strings, `Uint8Array` or `Blob`; `outputs` is `"all"` or an array of `"pdf"`, `"epub"`, `"reader"`.
 - `buildPdfBook(book)`, `buildEpubBook(book)` and `buildReaderOutput(book)` build one output from a resolved book.
-- `validatePrintConfig(config)` checks required metadata, chapters, PDF page preset and EPUB layout. `parsePrintConfig` and `stringifyPrintConfig` handle JSON text.
+- `validatePrintConfig(config)` normalizes a copy, then checks required metadata, chapters, PDF page preset and EPUB layout. `normalizePrintConfig(config, locale?)` returns the normalized config. `parsePrintConfig` and `stringifyPrintConfig` handle JSON text.
 - The Node-only `/config/node` entry adds filesystem loading for configs, chapters, CSS, images and dynamic hook modules. Local paths resolve relative to `baseDir`; `https://` references use `fetch`.
 
 ## Next

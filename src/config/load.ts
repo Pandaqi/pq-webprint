@@ -1,7 +1,8 @@
 import {
     applyLocale, cloneValue, inferLocaleFromName, mergePrintConfigs, parsePrintConfig, resolveBookMetadata, resolveStrings,
-} from "./merge";
-import type { PrintConfig, ResolvedPrintConfig } from "./types";
+} from "./core/merge";
+import { normalizePrintConfig } from "./core/normalize";
+import type { PrintConfig, ResolvedPrintConfig } from "./core/types";
 
 export interface LoadPrintConfigOptions
 {
@@ -28,10 +29,19 @@ const defaultBaseUrl = (): string =>
     return "http://localhost/";
 };
 
+const isWindowsPath = (ref: string): boolean => /^[a-zA-Z]:[\\/]/.test(ref) || ref.startsWith("\\\\");
+
+const windowsFileUrl = (ref: string): string =>
+{
+    const forward = ref.replace(/\\/g, "/");
+    return forward.startsWith("//") ? `file:${encodeURI(forward)}` : `file:///${encodeURI(forward)}`;
+};
+
 const resolveUrlRef = (ref: string, baseUrl: string): string =>
 {
+    if(isWindowsPath(ref)) { return windowsFileUrl(ref); }
     if(/^[a-z][a-z0-9+.-]*:/i.test(ref)) { return ref; }
-    try { return new URL(ref, baseUrl).href; }
+    try { return new URL(ref.replace(/\\/g, "/"), baseUrl).href; }
     catch { return ref; }
 };
 
@@ -92,8 +102,82 @@ const rewriteOutputRefs = (copy: Record<string, object>, baseUrl: string): void 
 {
     const outputs = Reflect.get(copy, "outputs");
     if(!isPlainObject(outputs)) { return; }
-    const epub = Reflect.get(outputs, "epub");
-    if(isPlainObject(epub)) { rewriteCssFiles(epub, baseUrl); }
+    for(const kind of ["pdf", "epub"])
+    {
+        const block = Reflect.get(outputs, kind);
+        if(isPlainObject(block)) { rewriteCssFiles(block, baseUrl); }
+    }
+};
+
+const dirRef = (ref: string): string => ref.endsWith("/") ? ref : `${ref}/`;
+
+const rewriteChapterListRefs = (list: object, baseUrl: string): void =>
+{
+    if(!Array.isArray(list)) { return; }
+    for(let index = 0; index < list.length; index++)
+    {
+        const item = list[index];
+        if(typeof item === "string") { list[index] = resolveUrlRef(item, baseUrl); continue; }
+        if(isPlainObject(item)) { rewriteChapterFile(item, baseUrl); }
+    }
+};
+
+const rewriteSourcePartsRefs = (parts: object, baseUrl: string): void =>
+{
+    if(!Array.isArray(parts)) { return; }
+    for(const part of parts)
+    {
+        if(!isPlainObject(part)) { continue; }
+        rewriteChapterListRefs(Reflect.get(part, "chapters") as object, baseUrl);
+    }
+};
+
+const rewriteSourceBlock = (source: object, baseUrl: string): void =>
+{
+    if(!isPlainObject(source)) { return; }
+    const root = Reflect.get(source, "root");
+    const rootRef = typeof root === "string" ? resolveUrlRef(root, baseUrl) : undefined;
+    if(rootRef) { Reflect.set(source, "root", rootRef); }
+    const chapterBase = rootRef ? dirRef(rootRef) : baseUrl;
+    rewriteChapterListRefs(Reflect.get(source, "chapters") as object, chapterBase);
+    rewriteSourcePartsRefs(Reflect.get(source, "parts") as object, chapterBase);
+};
+
+const rewriteLanguageSourceRefs = (languages: object, baseUrl: string): void =>
+{
+    for(const locale of Object.keys(languages))
+    {
+        const entry = Reflect.get(languages, locale);
+        if(!isPlainObject(entry)) { continue; }
+        const source = Reflect.get(entry, "source");
+        if(isPlainObject(source)) { rewriteSourceBlock(source, baseUrl); }
+        const content = Reflect.get(entry, "content");
+        if(!isPlainObject(content)) { continue; }
+        for(const key of ["chapters", "frontMatter", "backMatter"])
+        {
+            rewriteChapterListRefs(Reflect.get(content, key) as object, baseUrl);
+        }
+    }
+};
+
+const rewriteSourceRefs = (copy: Record<string, object>, baseUrl: string): void =>
+{
+    const source = Reflect.get(copy, "source");
+    if(isPlainObject(source)) { rewriteSourceBlock(source, baseUrl); }
+    const languages = Reflect.get(copy, "languages");
+    if(isPlainObject(languages)) { rewriteLanguageSourceRefs(languages, baseUrl); }
+};
+
+const rewriteInjectionRefs = (copy: Record<string, object>, baseUrl: string): void =>
+{
+    const injections = Reflect.get(copy, "injections");
+    if(!Array.isArray(injections)) { return; }
+    for(const item of injections)
+    {
+        if(!isPlainObject(item)) { continue; }
+        const file = Reflect.get(item, "file");
+        if(typeof file === "string") { Reflect.set(item, "file", resolveUrlRef(file, baseUrl)); }
+    }
 };
 
 const rewriteLocaleRefs = (copy: Record<string, object>, baseUrl: string): void =>
@@ -107,10 +191,24 @@ const rewriteLocaleRefs = (copy: Record<string, object>, baseUrl: string): void 
     }
 };
 
+const rewriteBlockCssRefs = (copy: Record<string, object>, baseUrl: string): void =>
+{
+    for(const kind of ["pdf", "epub"])
+    {
+        const block = Reflect.get(copy, kind);
+        if(!isPlainObject(block)) { continue; }
+        const css = Reflect.get(block, "css");
+        if(Array.isArray(css)) { Reflect.set(block, "css", css.map((item) => typeof item === "string" ? resolveUrlRef(item, baseUrl) : item)); }
+        rewriteCssFiles(block, baseUrl);
+    }
+};
+
 const rewriteConfigRefs = (config: PrintConfig, baseUrl: string): PrintConfig =>
 {
     const copy = cloneValue(config) as Record<string, object>;
     rewriteMetadataRefs(copy, baseUrl);
+    rewriteBlockCssRefs(copy, baseUrl);
+    rewriteSourceRefs(copy, baseUrl);
     const content = Reflect.get(copy, "content");
     if(isPlainObject(content))
     {
@@ -122,6 +220,7 @@ const rewriteConfigRefs = (config: PrintConfig, baseUrl: string): PrintConfig =>
     if(isPlainObject(style)) { rewriteCssFiles(style, baseUrl); }
     rewriteOutputRefs(copy, baseUrl);
     rewriteHookRefs(copy, baseUrl);
+    rewriteInjectionRefs(copy, baseUrl);
     rewriteLocaleRefs(copy, baseUrl);
     return copy as PrintConfig;
 };
@@ -202,7 +301,11 @@ export const loadPrintConfig = async (
         config = await loadExternalConfig(rootRef, context, new Set());
     }
     const locale = options.locale ?? inferLocaleFromName(sourceName) ?? config.metadata?.language ?? config.metadata?.languages?.[0] ?? "en";
-    const resolved = applyLocale(config, locale);
+    const sourceRef = typeof source === "string" && !source.trim().startsWith("{") ? resolveUrlRef(source, baseUrl) : baseUrl;
+    const normalized = normalizePrintConfig(config, locale);
+    const localized = applyLocale(normalized, locale);
+    const resolved = rewriteConfigRefs(localized, sourceRef) as ResolvedPrintConfig;
+    resolved.locale = locale;
     resolved.strings = resolveStrings(resolveBookMetadata(resolved, locale), resolved.strings ?? {});
     return resolved;
 };

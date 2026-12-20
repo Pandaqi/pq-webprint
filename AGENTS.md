@@ -1,19 +1,23 @@
 # Working on pq-webprint
 
+- This repository holds two packages that share one `.printconfig` format: the TypeScript package at the root (`src/`) and the Python `bookpipe` package under `python/`. Shared examples are in `examples/`, shared conformance fixtures in `fixtures/`.
 - Run `bun run lint` after every change. It checks kebab-case names, layer imports, file/dir size limits, nesting, nested ifs/ternaries, forbidden casts, and comments.
 - Keep source, scripts and tests free of comments. Use clear names and tests instead.
-- Layer order: `src/shared` (0) → `src/pdf`, `src/paginate/css` and `src/markup` (1) → paginate base files (2) → `src/paginate/flow` (3) → lane public entry files plus `src/reader` and `src/epub` (4) → `src/index` and `src/global` (5). Shared code must not import up; lanes must not import each other.
-- No runtime dependencies. Do not add one without a clear need.
+- Layer order: `src/shared` (0) → `src/pdf`, `src/paginate/css` and `src/markup` (1) → paginate base files (2) → `src/paginate/flow` (3) → lane public entry files plus `src/reader`, `src/epub` and `src/config` (4) → `src/index`, `src/global`, `src/editor` and `src/config/cli.ts` (5). Shared code must not import up; lanes must not import each other.
+- `src/config` files sit directly in that folder; shared config core files (`types`, `merge`, `normalize`, `source`, `validate`, `injections`) live in `src/config/core/`. Keep both folders at 10 entries or fewer.
+- No runtime dependencies. Do not add one without a clear need. The `pq-webprint` CLI is in `src/config/cli.ts` and builds to `dist/config/cli.js` (package `bin`).
 - Build before typechecking or running tests that import `dist`: `bun run build`.
 - Standard checks:
   - `bun run lint`
   - `bun run build`
   - `bun run typecheck`
   - `bun run test`
+  - `bun run test:python` (needs `python -m pip install -e "./python"` and its extras)
   - `bun run test:browser` (needs Chrome and a fresh build)
   - `bun run benchmark` (needs reference builds and Chrome)
   - `bun run docs:build`
 - Do not edit `dist` by hand. Rebuild it.
 - When public behavior changes, update `DOCS.md`, `ROADMAP.md`, and `docs/`. Keep Markdown short, warm and bullet-first; no marketing fluff.
+- Python docs live in `python/docs/` and `python/README.md`. The Python package core under `python/bookpipe/` must stay generic (no project or series names).
 - `bun run benchmark` needs `../references/jspdf/dist/jspdf.umd.min.js` and `../references/pagedjs/dist/paged.polyfill.js` (see README for the fetch command).
 - Never push or rewrite history unless the user asks.

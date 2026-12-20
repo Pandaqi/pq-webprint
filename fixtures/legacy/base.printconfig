@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "metadata": {"title": "Legacy Base", "author": "Base Author", "language": "en"},
+  "style": {"cssFiles": ["styles/base.css"]},
+  "content": {
+    "frontMatter": [{"id": "intro", "title": "Intro", "html": "<p>Welcome.</p>"}],
+    "chapters": ["chapters/one.md", "chapters/two.md"]
+  },
+  "outputs": {
+    "pdf": {"page": {"preset": "a5"}, "typography": {"fontSize": 11}},
+    "epub": {"layout": "reflowable", "css": "p { orphans: 2; }"},
+    "reader": {"mode": "paged"}
+  }
+}

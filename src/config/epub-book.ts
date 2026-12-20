@@ -1,7 +1,7 @@
 import { buildFixedLayoutEpub, buildReflowableEpub } from "../epub";
 import type { FixedLayoutEpubOptions, ReflowableEpubOptions } from "../epub";
-import { interpolateTemplate } from "./merge";
-import type { ResolvedBook } from "./types";
+import { interpolateTemplate } from "./core/merge";
+import type { ResolvedBook } from "./core/types";
 
 const resolveIdentifier = (book: ResolvedBook): string =>
 {
@@ -50,6 +50,13 @@ const resolveCss = (book: ResolvedBook): string | undefined =>
     return parts.length > 0 ? parts.join("\n") : undefined;
 };
 
+const tocEnabled = (toc: boolean | { enabled?: boolean } | undefined, fallback: boolean | undefined): boolean =>
+{
+    if(typeof toc === "boolean") { return toc; }
+    if(toc) { return toc.enabled !== false; }
+    return fallback ?? true;
+};
+
 const sharedOptions = (book: ResolvedBook): ReflowableEpubOptions =>
 {
     const epub = book.config.outputs?.epub ?? {};
@@ -64,7 +71,7 @@ const sharedOptions = (book: ResolvedBook): ReflowableEpubOptions =>
         css: resolveCss(book),
         metadata: resolveMetadata(book),
         coverImage: coverEnabled ? book.coverImage : undefined,
-        includeToc: epub.toc ?? features.toc ?? true,
+        includeToc: tocEnabled(epub.toc, features.toc),
     };
 };
 

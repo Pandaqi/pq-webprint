@@ -1,4 +1,4 @@
-import type { BookBuildResult, BookFileValue, PrintConfig } from "../config/types";
+import type { BookBuildResult, BookFileValue, PrintConfig } from "../config/core/types";
 import { createFilesPanel } from "./files-panel";
 import { renderEditorForm } from "./form";
 import { createLayout, make } from "./layout";

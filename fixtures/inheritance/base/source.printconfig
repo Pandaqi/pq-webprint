@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "metadata": {"title": "Source Parent", "author": "Parent Author", "language": "en"},
+  "source": {
+    "root": "chapters",
+    "parts": [
+      {"title": "Main", "chapters": ["one.md", {"file": "two.md", "title": "Second Parent"}]}
+    ]
+  }
+}

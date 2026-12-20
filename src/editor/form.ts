@@ -1,4 +1,4 @@
-import type { PrintConfig } from "../config/types";
+import type { PrintConfig } from "../config/core/types";
 import { EDITOR_FIELDS, EDITOR_GROUPS, type EditorField } from "./schema";
 import { getAtPath, type EditorFieldValue } from "./state";
 import type { EditorFormat } from "./types";

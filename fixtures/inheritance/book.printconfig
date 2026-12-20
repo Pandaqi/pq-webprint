@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "extends": "base/book.printconfig",
+  "id": "inherited-book",
+  "metadata": {"subtitle": "Child Subtitle"},
+  "style": {"css": "h1 { color: #222222; }"}
+}

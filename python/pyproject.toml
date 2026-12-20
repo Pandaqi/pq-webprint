@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bookpipe"
+version = "0.2.0"
+description = "Config-driven book pipeline: covers, PDF, EPUB, wraparounds, store listings and Draft2Digital/KDP form fill. Shared printconfig format with @pandaqi/pq-webprint."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "pillow",
+  "pymupdf",
+]
+
+[project.optional-dependencies]
+stores = ["playwright"]
+
+[project.scripts]
+bookpipe = "bookpipe.cli:main"
+
+[tool.setuptools]
+packages = [
+  "bookpipe",
+  "bookpipe.config",
+  "bookpipe.sources",
+  "bookpipe.render",
+  "bookpipe.cover",
+  "bookpipe.listing",
+  "bookpipe.stores",
+]
+include-package-data = true
+
+[tool.setuptools.package-data]
+bookpipe = ["config/schema.json", "stores/selectors.json"]

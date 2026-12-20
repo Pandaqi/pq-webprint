@@ -1,4 +1,4 @@
-import type { BookFileValue } from "../config/types";
+import type { BookFileValue } from "../config/core/types";
 import { configFileNames, fileSize, isConfigFileName } from "./state";
 
 export interface FilesPanelHandlers

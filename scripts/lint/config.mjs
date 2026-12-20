@@ -5,13 +5,14 @@ export const ROOT_ALLOWED = new Set([
     "README.md", "DOCS.md", "ROADMAP.md", "LICENSE.md", "AGENTS.md",
     "package.json", "tsconfig.json", "tsconfig.build.json", "bun.lock",
     ".gitignore", ".gitattributes", ".github", ".git", "node_modules", "dist",
+    "python", "examples", "fixtures",
 ]);
 export const LINE_LIMIT = 500;
 export const FANOUT_LIMIT = 10;
 export const CODE_EXTENSIONS = new Set([".ts", ".mjs", ".js", ".mts"]);
 export const FORBIDDEN_CAST_TYPES = new Set(["any", "never", "unknown"]);
 export const LAYERS = [
-    { level: 5, matches: (file) => file === "src/index.ts" || file === "src/global.ts" || file.startsWith("src/editor/") },
+    { level: 5, matches: (file) => file === "src/index.ts" || file === "src/global.ts" || file === "src/config/cli.ts" || file.startsWith("src/editor/") },
     { level: 4, matches: (file) => ["src/paginate/index.ts", "src/paginate/paginate.ts", "src/paginate/print.ts", "src/pdf/index.ts"].includes(file) || file.startsWith("src/reader/") || file.startsWith("src/epub/") || file.startsWith("src/config/") },
     { level: 3, matches: (file) => file.startsWith("src/paginate/flow/") },
     { level: 2, matches: (file) => ["src/paginate/types.ts", "src/paginate/dom.ts", "src/paginate/split.ts", "src/paginate/base-css.ts", "src/paginate/assets.ts"].includes(file) },

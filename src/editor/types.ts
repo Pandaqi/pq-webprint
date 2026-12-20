@@ -1,4 +1,4 @@
-import type { BookBuildResult, BookFileMap, BookFileValue, PrintConfig } from "../config/types";
+import type { BookBuildResult, BookFileMap, BookFileValue, PrintConfig } from "../config/core/types";
 
 export type EditorFormat = "pdf" | "epub" | "reader";
 

@@ -6,7 +6,8 @@ name: Release
 #
 # One-time setup, in this repository: Settings -> Secrets and variables -> Actions -> New repository
 # secret named `NPM_TOKEN`. A granular npm access token with "Read and write" on this package is
-# enough (npm -> Access Tokens -> Generate New Token -> Granular).
+# enough (npm -> Access Tokens -> Generate New Token -> Granular). Add an optional `PYPI_TOKEN`
+# secret to also publish the Python `bookpipe` package from `python/`; without it that step is skipped.
 
 on:
   workflow_dispatch:
@@ -45,6 +46,10 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Check the npm token
         env:
@@ -101,6 +106,10 @@ jobs:
             jq --arg version "$NEW" '.version = $version' package.json > package.json.tmp
             mv package.json.tmp package.json
             git add package.json
+            if [ -f python/pyproject.toml ]; then
+              sed -i "s/^version = \"[^\"]*\"/version = \"$NEW\"/" python/pyproject.toml
+              git add python/pyproject.toml
+            fi
           else
             NEW="$VERSION"
             echo "First release: $NAME@$VERSION is not on npm yet, so it is tagged as it is."
@@ -130,6 +139,18 @@ jobs:
         run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Publish Python package to PyPI
+        env:
+          PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          if [ -z "$PYPI_TOKEN" ]; then
+            echo "No PYPI_TOKEN secret; skipping PyPI publish."
+            exit 0
+          fi
+          python -m pip install --upgrade build twine
+          (cd python && python -m build)
+          python -m twine upload --skip-existing python/dist/* --username __token__ --password "$PYPI_TOKEN"
 
       - name: Create the GitHub release
         env:

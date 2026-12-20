@@ -1,4 +1,4 @@
-import type { BookBuildResult } from "../config/types";
+import type { BookBuildResult } from "../config/core/types";
 import { mountReader, type ReaderInstance } from "../reader";
 import type { EditorFormat } from "./types";
 

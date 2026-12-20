@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "metadata": {"title": "Inherited Base", "author": "Parent Author", "language": "en"},
+  "style": {"cssFiles": ["styles/base.css"]},
+  "content": {"chapters": [{"file": "chapters/one.md", "title": "From Parent"}]}
+}

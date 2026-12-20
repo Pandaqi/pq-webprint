@@ -1,0 +1,66 @@
+{
+  "formatVersion": 1,
+  "id": "shared-demo",
+  "author": "Fallback Author",
+  "metadata": {
+    "title": "Shared Demo",
+    "author": "Ada Writer",
+    "language": "en",
+    "description": "A shared fixture for both pipelines."
+  },
+  "source": {
+    "adapter": "content",
+    "root": "chapters",
+    "parts": [
+      {
+        "title": "Main",
+        "chapters": ["one.md", {"file": "two.md", "id": "two"}]
+      }
+    ]
+  },
+  "style": {
+    "fontSize": 12,
+    "lineHeight": 1.4,
+    "colors": {"text": "#111111", "accent": "#880000"},
+    "css": "p { text-indent: 1em; }",
+    "cssFiles": ["styles/extra.css"]
+  },
+  "pdf": {
+    "trim": "5.5x8.5in",
+    "css": ["styles/pdf.css"],
+    "margins": {"outer": 0.75, "inner": 1, "top": 0.75, "bottom": 0.75},
+    "toc": {"pageNumbers": true, "icons": false},
+    "inlineCss": "h1 { letter-spacing: 0.02em; }"
+  },
+  "epub": {
+    "layout": "reflowable",
+    "toc": {"visible": true, "depth": 2},
+    "css": ["styles/epub.css"]
+  },
+  "reader": {"mode": "paged", "controls": true},
+  "languages": {
+    "en": {
+      "slug": "shared-demo-en",
+      "store": {"title": "Shared Demo Store", "description": "Store blurb", "keywords": ["demo", "shared"]}
+    },
+    "nl": {
+      "slug": "shared-demo-nl",
+      "title": "Gedeelde Demo",
+      "subtitle": "Een test",
+      "content": {"chapters": [{"id": "one", "title": "Eerste Licht"}]},
+      "store": {"title": "Gedeelde Demo Winkel"}
+    }
+  },
+  "locales": {
+    "nl": {
+      "metadata": {"description": "Een gedeelde testversie."},
+      "content": {"chapters": [{"id": "two", "title": "Tweede Wind"}]}
+    }
+  },
+  "injections": [
+    {"slot": "beforeChapter", "file": "injections/before-chapter.html"},
+    {"slot": "afterBody", "file": "injections/after-body.md", "format": "markdown"}
+  ],
+  "hooks": ["hooks.js", "hooks.py"],
+  "publish": {"kdp": {"editions": ["ebook"]}}
+}

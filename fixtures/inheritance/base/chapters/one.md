@@ -1,0 +1,3 @@
+# Parent Chapter
+
+Inherited text.

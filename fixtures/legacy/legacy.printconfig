@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "extends": "base.printconfig",
+  "metadata": {"title": "Legacy Book", "language": "en"},
+  "content": {
+    "chapters": [{"id": "one", "file": "chapters/one.md"}, {"id": "two", "file": "chapters/two.md"}]
+  },
+  "locales": {
+    "nl": {
+      "metadata": {"title": "Oud Boek", "language": "nl"},
+      "content": {"chapters": [{"id": "one", "title": "Eerste"}]}
+    }
+  }
+}

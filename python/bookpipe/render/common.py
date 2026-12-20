@@ -1,0 +1,181 @@
+"""Shared Chrome, Pandoc, Markdown and text helpers for local rendering."""
+
+from __future__ import annotations
+
+import html
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from ..errors import BuildError
+
+CHROME_DEFAULT = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+
+SCENE_BREAK_LINE = re.compile(r"^[ \t]*(?:___|\*\s*\*\s*\*|\*\*\*)[ \t]*$", re.MULTILINE)
+SCENE_RULE_LINE = re.compile(r"(?<=\n\n)[ \t]*---[ \t]*(?=\n\n)")
+SCENE_PARAGRAPH = re.compile(r'<p>\s*<img[^>]*class="scene-divider"[^>]*>\s*</p>')
+POEM_BREAK = re.compile(r"^(?:&nbsp;|&#160;|&#xa0;|\u00a0|<br\s*/?>)$", re.I)
+PIECE_COMMENT = "<!--BOOKPIPE-PIECE:{}-->"
+
+
+def fail(message: str) -> "NoReturn":
+    raise BuildError(message)
+
+
+def chrome_path() -> str:
+    configured = os.environ.get("CHROME_PATH") or CHROME_DEFAULT
+    if not Path(configured).exists():
+        found = shutil.which("chrome") or shutil.which("google-chrome")
+        if not found:
+            raise BuildError("Chrome not found. Set CHROME_PATH to the Chrome executable.")
+        return found
+    return configured
+
+
+def chrome_run(chrome: str, work: Path, args: list[str]) -> None:
+    command = [
+        chrome,
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        f"--user-data-dir={work / 'chrome-profile'}",
+        *args,
+    ]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(result.stderr[-2000:], flush=True)
+        raise BuildError("Chrome failed")
+
+
+def screenshot(
+    chrome: str,
+    work: Path,
+    page: Path,
+    png: Path,
+    width: int,
+    height: int,
+    transparent: bool = False,
+) -> None:
+    args = [
+        f"--window-size={width},{height}",
+        f"--screenshot={png}",
+        "--virtual-time-budget=4000",
+    ]
+    if transparent:
+        args.append("--default-background-color=00000000")
+    args.append(page.resolve().as_uri())
+    chrome_run(chrome, work, args)
+    if not png.exists():
+        raise BuildError(f"Chrome did not write {png}")
+
+
+def webp_to_png(chrome: str, work: Path, source: Path, target: Path, size: int = 256) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from PIL import Image
+    except ImportError:
+        pass
+    else:
+        with Image.open(source) as image:
+            image = image.convert("RGBA")
+            scale = max(1, size // max(image.width, image.height))
+            if scale > 1:
+                image = image.resize((image.width * scale, image.height * scale), Image.LANCZOS)
+            image.save(target, "PNG")
+        return
+    page = work / f"{source.stem}.html"
+    page.write_text(
+        '<!doctype html><html><head><meta charset="utf-8">'
+        "<style>html,body{margin:0;background:transparent}img{width:256px;height:256px;object-fit:contain;display:block}</style>"
+        f'</head><body><img src="{source.resolve().as_uri()}"></body></html>',
+        encoding="utf-8",
+    )
+    screenshot(chrome, work, page, target, 256, 256, transparent=True)
+
+
+def prepare_body(body: str, scene_breaks: bool = True) -> str:
+    if not scene_breaks:
+        return body
+    body = SCENE_BREAK_LINE.sub("![](scene-divider.png){.scene-divider}", body)
+    return SCENE_RULE_LINE.sub("![](scene-divider.png){.scene-divider}", body)
+
+
+def poem_stanzas(body: str) -> list[list[str]]:
+    stanzas: list[list[str]] = []
+    current: list[str] = []
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if POEM_BREAK.match(line):
+            if current:
+                stanzas.append(current)
+                current = []
+            continue
+        current.append(line)
+    if current:
+        stanzas.append(current)
+    return stanzas
+
+
+def plain_poem_line(line: str) -> str:
+    text = re.sub(r"[*_`~]", "", line)
+    text = re.sub(r"<[^>]+>", "", text)
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def md_batch_to_html(pieces: list[tuple[str, str]], work: Path, name: str) -> dict[str, str]:
+    if not pieces:
+        return {}
+    if not shutil.which("pandoc"):
+        raise BuildError("pandoc not found on PATH")
+    lines: list[str] = []
+    for index, (_key, text) in enumerate(pieces):
+        lines.extend([PIECE_COMMENT.format(index), "", text.strip(), ""])
+    source = work / f"{name}.md"
+    source.write_text("\n".join(lines), encoding="utf-8")
+    result = subprocess.run(
+        ["pandoc", source.name, "-f", "markdown-implicit_figures", "-t", "html5", "--wrap=none"],
+        cwd=work, capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        print(result.stderr[-2000:], flush=True)
+        raise BuildError("pandoc could not convert the book text")
+    parts = re.split(r"<!--BOOKPIPE-PIECE:(\d+)-->", result.stdout)
+    found = {int(parts[i]): parts[i + 1].strip() for i in range(1, len(parts) - 1, 2)}
+    missing = [key for index, (key, _text) in enumerate(pieces) if index not in found]
+    if missing:
+        raise BuildError(f"pandoc could not convert: {', '.join(missing)}")
+    return {key: found[index] for index, (key, _text) in enumerate(pieces)}
+
+
+def markdown_to_html(text: str, work: Path, name: str = "snippet") -> str:
+    converted = md_batch_to_html([("snippet", text)], work, name)
+    return converted["snippet"]
+
+
+def css_string(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def run_command(command: list[str], cwd: Path) -> None:
+    result = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(result.stdout[-3000:], flush=True)
+        print(result.stderr[-3000:], flush=True)
+        raise BuildError(f"command failed: {command[0]}")
+
+
+def human_size(path: Path) -> str:
+    size = path.stat().st_size
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} KB"
+    return f"{size / (1024 * 1024):.2f} MB"
+
+
+def make_work(prefix: str) -> Path:
+    return Path(tempfile.mkdtemp(prefix=prefix))

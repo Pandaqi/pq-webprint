@@ -1,10 +1,10 @@
 import { PdfDocument, type PdfPage } from "../pdf";
-import { interpolateTemplate } from "./merge";
+import { interpolateTemplate } from "./core/merge";
 import {
     abbreviateText, embedBookImages, embedImageBytes, pdfMeasure, renderChapters, resolvePdfSettings,
     type PdfSettings,
 } from "./pdf-flow";
-import type { BookHooks, PdfPageHookInfo, ResolvedBook, ResolvedChapter } from "./types";
+import type { BookHooks, PdfPageHookInfo, ResolvedBook, ResolvedChapter } from "./core/types";
 
 const tocCapacity = (settings: PdfSettings, first: boolean): number =>
 {
@@ -182,7 +182,8 @@ export const buildPdfBook = async (book: ResolvedBook): Promise<Uint8Array> =>
     const coverEnabled = pdf.cover !== false && features.cover !== false && !!book.coverImage;
     const frontPages = coverEnabled && book.coverImage ? await addCover(doc, settings, book.coverImage) : 0;
 
-    const tocEnabled = pdf.toc !== false && features.toc !== false;
+    const tocSetting = pdf.toc;
+    const tocEnabled = typeof tocSetting === "boolean" ? tocSetting : features.toc !== false;
     const entries = book.chapters;
     const drySettings = resolvePdfSettings(book);
     drySettings.images = await embedBookImages(drySettings.doc, entries);

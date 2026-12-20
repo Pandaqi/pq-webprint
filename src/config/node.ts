@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildBook, loadPrintConfig } from "./index";
-import type { BookBuildResult, BuildBookOptions, PrintConfig, ResolvedPrintConfig } from "./types";
+import type { BookBuildResult, BuildBookOptions, PrintConfig, ResolvedPrintConfig } from "./core/types";
 
 export interface NodeConfigOptions
 {
@@ -75,6 +75,13 @@ const createHookLoader = (baseDir: string, custom?: (ref: string) => Promise<obj
     return await import(url) as object;
 };
 
+const resolveSource = (source: string | PrintConfig, baseDir: string, keepRelative: boolean): string | PrintConfig =>
+{
+    if(typeof source !== "string" || keepRelative) { return source; }
+    if(isHttpUrl(source) || source.startsWith("file:")) { return source; }
+    return toFilePath(source, baseDir);
+};
+
 export const loadPrintConfigFromFiles = async (
     source: string | PrintConfig,
     options: NodeConfigOptions = {},
@@ -82,10 +89,11 @@ export const loadPrintConfigFromFiles = async (
 {
     const baseDir = baseDirectory(options.baseDir);
     const loadText = createTextLoader(baseDir, options.loadText);
-    return await loadPrintConfig(source, {
+    const resolvedSource = resolveSource(source, baseDir, options.baseUrl !== undefined);
+    return await loadPrintConfig(resolvedSource, {
         locale: options.locale,
         baseUrl: options.baseUrl ?? baseUrlOf(baseDir),
-        sourceName: typeof source === "string" ? toFilePath(source, baseDir) : "inline",
+        sourceName: typeof resolvedSource === "string" ? toFilePath(resolvedSource, baseDir) : "inline",
         loadText,
     });
 };
@@ -97,10 +105,11 @@ export const buildBookFromFiles = async (
 {
     const baseDir = baseDirectory(options.baseDir);
     const loadTextFromFiles = createTextLoader(baseDir, options.loadText);
-    const config = await loadPrintConfig(source, {
+    const resolvedSource = resolveSource(source, baseDir, false);
+    const config = await loadPrintConfig(resolvedSource, {
         locale: options.locale,
         baseUrl: baseUrlOf(baseDir),
-        sourceName: typeof source === "string" ? toFilePath(source, baseDir) : "inline",
+        sourceName: typeof resolvedSource === "string" ? toFilePath(resolvedSource, baseDir) : "inline",
         loadText: loadTextFromFiles,
     });
     const loadText = createTextLoader(baseDir, options.loadText);

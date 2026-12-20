@@ -1,11 +1,14 @@
 import { sanitizeHtml, toSafeHtml, type ContentFormat } from "../markup";
+import { applyInjections } from "./core/injections";
 import {
-    applyLocale, interpolateTemplate, resolveBookMetadata, resolveStrings, styleTokens, validatePrintConfig,
-} from "./merge";
+    applyLocale, interpolateTemplate, resolveBookMetadata, resolveStrings, styleTokens,
+} from "./core/merge";
+import { normalizePrintConfig } from "./core/normalize";
+import { validatePrintConfig } from "./core/validate";
 import type {
     BookFileMap, BookHookContext, BookHookModuleLoader, BookHooks, PrintConfig, PrintConfigChapter, PrintConfigPart,
     ResolvedBook, ResolvedChapter, ResolvedPrintConfig, ResolveBookOptions,
-} from "./types";
+} from "./core/types";
 
 const HOOK_KEYS = ["beforeBuild", "transformChapter", "afterPdfPage", "beforeEpub"] as const;
 const isPlainObject = (value: object | string | number | boolean | null | undefined): value is Record<string, object> =>
@@ -410,20 +413,25 @@ const readCssList = async (files: string[] | undefined, options: ResolveBookOpti
     for(const file of files) { parts.push(await resolveText(file, options)); }
     return parts;
 };
-
 const collectCss = async (config: PrintConfig, context: BookHookContext, options: ResolveBookOptions): Promise<{
     styleCss: string;
+    pdfCss: string;
     epubCss: string;
 }> =>
 {
     const styleParts: string[] = [];
     if(config.style?.css) { styleParts.push(config.style.css); }
     styleParts.push(...await readCssList(config.style?.cssFiles, options));
+    const pdfParts: string[] = [];
+    if(config.outputs?.pdf?.inlineCss) { pdfParts.push(config.outputs.pdf.inlineCss); }
+    pdfParts.push(...await readCssList(config.outputs?.pdf?.cssFiles, options));
     const epubParts: string[] = [];
-    if(config.outputs?.epub?.css) { epubParts.push(config.outputs.epub.css); }
+    const epubCss = config.outputs?.epub?.css;
+    if(typeof epubCss === "string") { epubParts.push(epubCss); }
     epubParts.push(...await readCssList(config.outputs?.epub?.cssFiles, options));
     return {
         styleCss: interpolateCss(styleParts.join("\n"), context),
+        pdfCss: interpolateCss(pdfParts.join("\n"), context),
         epubCss: interpolateCss(epubParts.join("\n"), context),
     };
 };
@@ -446,7 +454,7 @@ export const resolveBook = async (options: ResolveBookOptions): Promise<Resolved
     const hint = options.config as Partial<ResolvedPrintConfig>;
     const baseConfig = options.config as PrintConfig;
     const locale = options.locale ?? hint.locale ?? baseConfig.metadata?.language ?? baseConfig.metadata?.languages?.[0] ?? "en";
-    const config = applyLocale(baseConfig, locale);
+    const config = applyLocale(normalizePrintConfig(baseConfig, locale), locale);
     const problems = validatePrintConfig(config);
     if(problems.length > 0) { throw new Error(`Invalid printconfig: ${problems.join("; ")}`); }
     const metadata = resolveBookMetadata(config, locale);
@@ -466,6 +474,13 @@ export const resolveBook = async (options: ResolveBookOptions): Promise<Resolved
         const html = typeof transformed === "string" ? transformed : chapter.html;
         chapter.html = sanitizeHtml(html);
     }
+    await applyInjections({
+        config,
+        metadata,
+        locale,
+        chapters: chapterState.chapters,
+        loadText: (ref) => resolveText(ref, options),
+    });
     const css = await collectCss(config, context, options);
     const coverImage = await loadCover(config, options);
     return {
@@ -476,6 +491,7 @@ export const resolveBook = async (options: ResolveBookOptions): Promise<Resolved
         chapters: chapterState.chapters,
         coverImage,
         styleCss: css.styleCss,
+        pdfCss: css.pdfCss,
         epubCss: css.epubCss,
         hooks,
     };

@@ -1,9 +1,9 @@
-import type { PdfDocument } from "../pdf/core/document";
-import type { PdfPage } from "../pdf/core/page";
-import type { PdfEncryptionOptions } from "../pdf/features/security";
-import type { ReflowableEpubOptions } from "../epub/reflowable";
-import type { FixedLayoutEpubOptions } from "../epub/fixed";
-import type { ReaderColors, ReaderMode, ReaderOptions, ReaderProgressMode, ReaderTheme } from "../reader/types";
+import type { PdfDocument } from "../../pdf/core/document";
+import type { PdfPage } from "../../pdf/core/page";
+import type { PdfEncryptionOptions } from "../../pdf/features/security";
+import type { ReflowableEpubOptions } from "../../epub/reflowable";
+import type { FixedLayoutEpubOptions } from "../../epub/fixed";
+import type { ReaderColors, ReaderMode, ReaderOptions, ReaderProgressMode, ReaderTheme } from "../../reader/types";
 
 export type DeepPartial<T> = {
     [K in keyof T]?: T[K] extends Array<infer U> ? U[] : T[K] extends object ? DeepPartial<T[K]> : T[K];
@@ -37,6 +37,7 @@ export interface PrintConfigChapter
     markdown?: string;
     html?: string;
     text?: string;
+    part?: string;
 }
 
 export interface PrintConfigContent
@@ -44,6 +45,43 @@ export interface PrintConfigContent
     chapters?: PrintConfigChapter[];
     frontMatter?: PrintConfigChapter[];
     backMatter?: PrintConfigChapter[];
+}
+
+export interface PrintConfigSourcePart
+{
+    id?: string;
+    title?: string;
+    blurb?: string;
+    poemFile?: string;
+    icon?: string;
+    chapters?: (string | PrintConfigChapter)[];
+}
+
+export interface PrintConfigSource
+{
+    adapter?: string;
+    root?: string;
+    title?: string;
+    subtitle?: string;
+    author?: string;
+    series?: string;
+    seriesNumber?: number;
+    blurb?: string;
+    partTitle?: string;
+    bundle?: string;
+    parts?: PrintConfigSourcePart[];
+    chapters?: (string | PrintConfigChapter)[];
+}
+
+export interface PrintConfigLanguage
+{
+    slug?: string;
+    dir?: string;
+    title?: string;
+    subtitle?: string;
+    source?: PrintConfigSource;
+    content?: PrintConfigContent;
+    store?: Record<string, object | string | string[] | number>;
 }
 
 export interface PrintConfigColors
@@ -110,31 +148,48 @@ export interface PrintConfigHeaderFooter
 export interface PrintConfigPdf
 {
     enabled?: boolean;
+    theme?: string;
+    trim?: string;
     page?: PrintConfigPage;
     typography?: PrintConfigPdfTypography;
     header?: PrintConfigHeaderFooter;
     footer?: PrintConfigHeaderFooter;
     pageNumbers?: boolean;
     cover?: boolean;
-    toc?: boolean;
+    toc?: boolean | { enabled?: boolean; pageNumbers?: boolean; icons?: boolean };
     outline?: boolean;
     chapterPageBreaks?: boolean;
     encryption?: PdfEncryptionOptions;
+    css?: string | string[];
+    cssFiles?: string[];
+    inlineCss?: string;
+    margins?: { outer?: number; inner?: number; top?: number; bottom?: number };
+    frontMatter?: (string | Record<string, object>)[];
+    runningHeaders?: Record<string, object>;
+    rectoStarts?: string[];
+    dropCaps?: boolean;
+    fonts?: Record<string, string>;
 }
 
 export interface PrintConfigEpub
 {
     enabled?: boolean;
+    theme?: string;
     layout?: "reflowable" | "fixed";
     spread?: "auto" | "none" | "landscape" | "portrait" | "both";
     cover?: boolean;
-    toc?: boolean;
-    css?: string;
+    toc?: boolean | { enabled?: boolean; depth?: number; visible?: boolean };
+    css?: string | string[];
     cssFiles?: string[];
+    inlineCss?: string;
     identifier?: string;
     metadata?: Record<string, string>;
     pageWidth?: number;
     pageHeight?: number;
+    frontMatter?: (string | Record<string, object>)[];
+    embedFonts?: boolean;
+    splitLevel?: number;
+    dropCaps?: boolean;
 }
 
 export interface PrintConfigReader
@@ -154,6 +209,13 @@ export interface PrintConfigOutputs
     pdf?: PrintConfigPdf;
     epub?: PrintConfigEpub;
     reader?: PrintConfigReader;
+}
+
+export interface PrintConfigInjection
+{
+    slot: string;
+    file: string;
+    format?: "html" | "markdown";
 }
 
 export interface BookHookContext
@@ -191,21 +253,33 @@ export interface BookHooks
     beforeEpub?: (options: ReflowableEpubOptions | FixedLayoutEpubOptions, context: BookHookContext) => void | Promise<void>;
 }
 
-export type PrintConfigHookRef = BookHooks | string | string[];
+export type PrintConfigHookRef = BookHooks | string | string[] | { module?: string };
 
 export interface PrintConfig
 {
     version?: number;
+    formatVersion?: number;
     id?: string;
     extends?: string | string[];
     include?: string | string[];
+    author?: string;
+    projectFile?: string;
+    storeProfile?: string;
     metadata?: PrintConfigMetadata;
+    source?: PrintConfigSource;
+    content?: PrintConfigContent;
+    languages?: Record<string, PrintConfigLanguage>;
     strings?: Record<string, string>;
     locales?: Record<string, DeepPartial<PrintConfig>>;
-    content?: PrintConfigContent;
     style?: PrintConfigStyle;
     features?: PrintConfigFeatures;
     outputs?: PrintConfigOutputs;
+    pdf?: PrintConfigPdf;
+    epub?: PrintConfigEpub;
+    reader?: PrintConfigReader;
+    cover?: Record<string, object | string | string[]>;
+    injections?: PrintConfigInjection[];
+    publish?: Record<string, object>;
     hooks?: PrintConfigHookRef;
 }
 
@@ -223,6 +297,7 @@ export interface ResolvedBook
     chapters: ResolvedChapter[];
     coverImage?: Uint8Array;
     styleCss: string;
+    pdfCss: string;
     epubCss: string;
     hooks: BookHooks;
 }
