@@ -46,8 +46,10 @@ bookpipe fill     path/to/book.printconfig --platform all
 ```
 
 The same `.printconfig` also works with the TypeScript package
-(`pq-webprint validate|plan|build <config>`). Shared keys, hook selection and
-the feature comparison are in `../docs/guide/config.md`.
+(`pq-webprint validate|plan|build|cover <config>`). Shared keys, hook selection
+and the feature comparison are in `../docs/guide/config.md`; cover design and
+sidecars (`.coverconfig`, `.wrapconfig`, `.storeconfig`) are in
+`../docs/guide/covers.md`.
 
 If a store asks for a login, log in in the Chrome window that the tool opened.
 The run waits up to `--login-timeout` seconds and continues by itself.

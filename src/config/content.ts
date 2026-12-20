@@ -1,4 +1,5 @@
-import { sanitizeHtml, toSafeHtml, type ContentFormat } from "../markup";
+import { sanitizeHtml, toSafeHtml } from "../markup";
+import { applyChapterMeta, chapterFormat, splitFrontmatter } from "./core/content-meta";
 import { applyInjections } from "./core/injections";
 import {
     applyLocale, interpolateTemplate, resolveBookMetadata, resolveStrings, styleTokens,
@@ -251,24 +252,6 @@ const uniqueId = (base: string, used: Set<string>, fallback: string): string =>
     return candidate;
 };
 
-const formatFromFile = (file: string | undefined): ContentFormat =>
-{
-    if(!file) { return "auto"; }
-    if(/\.(?:md|markdown)(?:$|[?#])/i.test(file)) { return "markdown"; }
-    if(/\.(?:html?|xhtml)(?:$|[?#])/i.test(file)) { return "html"; }
-    if(/\.txt(?:$|[?#])/i.test(file)) { return "text"; }
-    return "auto";
-};
-
-const chapterFormat = (chapter: PrintConfigChapter): ContentFormat =>
-{
-    if(chapter.format) { return chapter.format; }
-    if(chapter.file && !chapter.html && !chapter.markdown && !chapter.text) { return formatFromFile(chapter.file); }
-    if(chapter.html !== undefined) { return "html"; }
-    if(chapter.markdown !== undefined) { return "markdown"; }
-    return "text";
-};
-
 const chapterSourceText = async (chapter: PrintConfigChapter, options: ResolveBookOptions): Promise<string> =>
 {
     if(chapter.file) { return await resolveText(chapter.file, options); }
@@ -285,13 +268,16 @@ const readChapter = async (
     options: ResolveBookOptions,
 ): Promise<ResolvedChapter> =>
 {
-    const raw = await chapterSourceText(chapter, options);
+    const sourceText = await chapterSourceText(chapter, options);
     const format = chapterFormat(chapter);
-    const safe = toSafeHtml(raw, format).html;
+    const front = format === "markdown" ? splitFrontmatter(sourceText) : { params: {}, body: sourceText };
+    const safe = toSafeHtml(front.body, format).html;
     const html = await inlineImages(safe, chapter.file, options);
-    const title = chapter.title?.trim() || firstHeading(html) || chapter.id?.trim() || `Chapter ${index + 1}`;
+    const title = chapter.title?.trim() || front.params.title?.trim() || firstHeading(html) || chapter.id?.trim() || `Chapter ${index + 1}`;
     const id = uniqueId(slugify(chapter.id ?? title), usedIds, `chapter-${index + 1}`);
-    return { id, title, html, index, part, source: chapter.file ?? `inline-${index + 1}` };
+    return {
+        id, title, html, index, part, source: chapter.file ?? `inline-${index + 1}`, params: front.params,
+    };
 };
 
 const readChapterList = async (
@@ -466,6 +452,7 @@ export const resolveBook = async (options: ResolveBookOptions): Promise<Resolved
     const main = await readChapterList(content.chapters, "chapter", front.length, usedIds, options);
     const back = await readChapterList(content.backMatter, "back", front.length + main.length, usedIds, options);
     const chapterState = { chapters: [...front, ...main, ...back] };
+    applyChapterMeta(chapterState.chapters, content.chapterMeta);
     const context: BookHookContext = { config, metadata, strings, locale };
     await hooks.beforeBuild?.({ ...context, chapters: chapterState.chapters });
     for(const chapter of chapterState.chapters)

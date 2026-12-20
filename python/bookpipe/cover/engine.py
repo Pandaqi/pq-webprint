@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import artifacts
 from ..errors import BuildError
 from ..plugins import load_theme_module
-from . import plain, render, spec, wrap
+from . import design, plain, render, spec, wrap
 
 
 def _load_cover(loaded):
@@ -109,7 +109,8 @@ def build_fronts(
         opacity = cover_cfg.get("opacity")
     if variant is None:
         variant = cover_cfg.get("variant")
-    config = _cover_config(loaded, theme)
+    design_cfg = loaded.data.get("cover") if design.has_design(loaded) else None
+    config = _cover_config(loaded, theme) if design_cfg is None else {"book": {"dpi": int(design._dpi_of(design_cfg))}}
     results: list[Path] = []
     for lang in languages:
         if lang not in models:
@@ -124,7 +125,11 @@ def build_fronts(
         target.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix=f"cover-{bundle.get('slug', model.id)}-{lang}-"))
         try:
-            image = _make_front(theme, bundle, config, work, chrome, opacity, variant)
+            if design_cfg is not None:
+                scene = design.compile_front_scene(loaded, model, lang)
+                image = design.render_scene_png(scene, work, "front", chrome)
+            else:
+                image = _make_front(theme, bundle, config, work, chrome, opacity, variant)
             dpi = config["book"]["dpi"]
             files = render.write_front(image, target, dpi, lossless=lossless)
             web_file = render.write_web(image, target)
@@ -182,7 +187,8 @@ def build_wraps(
     if variant is None:
         variant = cover_cfg.get("variant")
     chrome = render.chrome_path()
-    config = _cover_config(loaded, theme)
+    design_cfg = loaded.data.get("cover") if design.has_design(loaded) else None
+    config = _cover_config(loaded, theme) if design_cfg is None else {"book": {"dpi": int(design._dpi_of(design_cfg))}}
     dpi = config["book"]["dpi"]
     results: list[Path] = []
     for lang in languages:
@@ -202,10 +208,13 @@ def build_wraps(
         work = Path(tempfile.mkdtemp(prefix=f"wrap-{bundle.get('slug', model.id)}-{lang}-"))
         try:
             front_path = target / "cover.jpg"
-            if not front_path.is_file():
-                raise BuildError(f"front cover missing: {front_path}. Build the front cover first.")
-            front_image = render.load_image(front_path).convert("RGB")
-            back_image = _make_back(theme, bundle, config, work, chrome, variant, opacity)
+            front_image = None
+            back_image = None
+            if design_cfg is None:
+                if not front_path.is_file():
+                    raise BuildError(f"front cover missing: {front_path}. Build the front cover first.")
+                front_image = render.load_image(front_path).convert("RGB")
+                back_image = _make_back(theme, bundle, config, work, chrome, variant, opacity)
             pairs: list[tuple[str, str]] = []
             for candidate in platforms:
                 for edition in wrap_editions:
@@ -216,41 +225,61 @@ def build_wraps(
             mapping: dict[str, Path] = {}
             spines = {}
             for plat, edition in pairs:
-                paper_for_lang = paper or saved_paper(loaded, lang, plat, edition)
-                details = spec.details(
-                    plat, edition, int(page_total),
-                    config["book"]["trim_width_in"], config["book"]["trim_height_in"],
-                    paper_for_lang,
-                )
-                for warning in details["warnings"]:
-                    print(f"WARNING: {edition}: {warning}", file=sys.stderr)
-                spine_px = round(details["spine_in"] * dpi)
-                spine_image = spines.get(spine_px)
-                if spine_image is None:
-                    spine_image = _make_spine(
-                        theme, bundle, config, spine_px, work, chrome,
-                        front_image, back_image, opacity,
-                    )
-                    spines[spine_px] = spine_image
-                if edition == "paperback":
-                    image_wrap = wrap.paperback(front_image, back_image, spine_image, config)
-                    if plat == "d2d":
-                        name = "paperback-wraparound-d2d"
-                        wrap_key = "d2d_paperback_wraparound"
+                if design_cfg is not None:
+                    trim_w, trim_h = design._trim_of(loaded, design_cfg)
+                    paper_for_lang = paper or saved_paper(loaded, lang, plat, edition)
+                    details = design.wrap_details(plat, edition, int(page_total), trim_w, trim_h, paper_for_lang, design_cfg)
+                    for warning in details["warnings"]:
+                        print(f"WARNING: {edition}: {warning}", file=sys.stderr)
+                    scene = design.compile_wrap_scene(loaded, model, lang, plat, edition, int(page_total), paper_for_lang)
+                    image_wrap = design.render_scene_png(scene, work, f"wrap-{plat}-{edition}", chrome)
+                    target_size = None
+                    if edition == "paperback":
+                        if plat == "d2d":
+                            name, wrap_key = "paperback-wraparound-d2d", "d2d_paperback_wraparound"
+                        else:
+                            name, wrap_key = "paperback-wraparound", "paperback_wraparound"
                     else:
-                        name = "paperback-wraparound"
-                        wrap_key = "paperback_wraparound"
+                        name, wrap_key = "hardcover-wraparound", "hardcover_wraparound"
                 else:
-                    image_wrap = wrap.hardcover(front_image, back_image, spine_image, config, details)
-                    name = "hardcover-wraparound"
-                    wrap_key = "hardcover_wraparound"
-                target_size = None
-                if plat == "d2d":
-                    target_size = (
-                        round(details["width_in"] * dpi),
-                        round(details["height_in"] * dpi),
+                    paper_for_lang = paper or saved_paper(loaded, lang, plat, edition)
+                    details = spec.details(
+                        plat, edition, int(page_total),
+                        config["book"]["trim_width_in"], config["book"]["trim_height_in"],
+                        paper_for_lang,
                     )
-                wrap_files = wrap.write(image_wrap, target, name, config, target_size, lossless=lossless)
+                    for warning in details["warnings"]:
+                        print(f"WARNING: {edition}: {warning}", file=sys.stderr)
+                    spine_px = round(details["spine_in"] * dpi)
+                    spine_image = spines.get(spine_px)
+                    if spine_image is None:
+                        spine_image = _make_spine(
+                            theme, bundle, config, spine_px, work, chrome,
+                            front_image, back_image, opacity,
+                        )
+                        spines[spine_px] = spine_image
+                    if edition == "paperback":
+                        image_wrap = wrap.paperback(front_image, back_image, spine_image, config)
+                        if plat == "d2d":
+                            name = "paperback-wraparound-d2d"
+                            wrap_key = "d2d_paperback_wraparound"
+                        else:
+                            name = "paperback-wraparound"
+                            wrap_key = "paperback_wraparound"
+                    else:
+                        image_wrap = wrap.hardcover(front_image, back_image, spine_image, config, details)
+                        name = "hardcover-wraparound"
+                        wrap_key = "hardcover_wraparound"
+                    target_size = None
+                    if plat == "d2d":
+                        target_size = (
+                            round(details["width_in"] * dpi),
+                            round(details["height_in"] * dpi),
+                        )
+                wrap_files = wrap.write(
+                    image_wrap, target, name, config, target_size, lossless=lossless,
+                    page_size=(details["width_in"], details["height_in"]),
+                )
                 mapping[f"{wrap_key}_pdf"] = wrap_files[0]
                 if lossless and len(wrap_files) > 1:
                     mapping[f"{wrap_key}_png"] = wrap_files[1]

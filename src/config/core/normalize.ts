@@ -203,6 +203,8 @@ const normalizeContent = (rawContent: Record<string, object>): Record<string, ob
         const list = chapterList(readField(rawContent, key));
         if(list) { Reflect.set(content, key, list); }
     }
+    const meta = readField(rawContent, "chapterMeta");
+    if(Array.isArray(meta)) { Reflect.set(content, "chapterMeta", cloneValue(meta)); }
     return content;
 };
 

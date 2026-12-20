@@ -12,6 +12,7 @@ class Chapter:
     title: str
     body: str
     source: Path | None = None
+    params: dict = field(default_factory=dict)
 
     @property
     def label(self) -> str:

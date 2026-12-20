@@ -9,6 +9,7 @@ export default defineConfig({
             { text: "Reader", link: "/guide/reader" },
             { text: "EPUB", link: "/guide/epub" },
             { text: "PDF", link: "/guide/pdf" },
+            { text: "Covers", link: "/guide/covers" },
             { text: "Architecture", link: "/architecture" },
             { text: "Benchmarks", link: "/benchmarks" },
         ],
@@ -20,6 +21,7 @@ export default defineConfig({
                     { text: "PDF writing", link: "/guide/pdf" },
                     { text: "Reader", link: "/guide/reader" },
                     { text: "EPUB", link: "/guide/epub" },
+                    { text: "Covers", link: "/guide/covers" },
                 ],
             },
             {

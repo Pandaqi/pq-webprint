@@ -26,7 +26,7 @@ The editor reads the config file from the uploaded files automatically. If a con
 | `config`, `configName` | Initial config object or JSON string and its file name. |
 | `files` | `Record<string, string \| Uint8Array \| Blob>`, `File[]` or `FileList`. |
 | `locale` | Locale used for loading and building. |
-| `format` | Initial preview tab: `"pdf"` (default), `"epub"` or `"reader"`. |
+| `format` | Initial preview tab: `"pdf"` (default), `"epub"`, `"reader"`, `"cover"` or `"wrap"`. |
 | `autoBuild` | Build a first preview on mount. Default `true`. |
 | `buildDelay` | Debounce in ms for automatic rebuilds. Default `300`. |
 | `onBuild`, `onError` | Callbacks for finished builds and build errors. |
@@ -37,8 +37,8 @@ The editor reads the config file from the uploaded files automatically. If a con
 - **Form**: grouped settings for book details, shared style, shared features and the active output. Output-specific groups appear or hide when you switch tabs.
 - **Config JSON**: edit and apply the raw config; the form updates to match.
 - **Hooks**: write hook JavaScript for the current browser session, for example `return { transformChapter(chapter) { return chapter.html + "<p>Hooked</p>"; } };`.
-- **Preview tabs**: `PDF`, `EPUB` and `Reader`. Each tab rebuilds or shows the matching preview: a PDF iframe, an EPUB rendered by the reader, or reader output with its configured options.
-- **Download**: downloads the current PDF or EPUB; hidden on the Reader tab.
+- **Preview tabs**: `PDF`, `EPUB`, `Reader`, `Cover` and `Wrap`. Each tab rebuilds or shows the matching preview: a PDF iframe, an EPUB rendered by the reader, reader output with its configured options, or live SVG cover/wraparound scenes. The Wrap tab reads `cover.pages` or counts the generated interior PDF.
+- **Download**: downloads the current PDF, EPUB, front cover JPG or first wraparound PDF; hidden on the Reader tab.
 
 Errors from invalid JSON, missing files or hooks show in the status area without breaking the rest of the UI.
 
@@ -47,7 +47,7 @@ Errors from invalid JSON, missing files or hooks show in the status area without
 `mountEditor` returns `{ root, host, shadow, getFormat(), setFormat(format), getConfig(), setConfig(config, configName?), setFiles(files), getFiles(), getResult(), build(format?), download(format?), destroy() }`.
 
 - `build(format?)` rebuilds and returns the `BookBuildResult`; an omitted format uses the active tab.
-- `download("pdf" | "epub")` downloads bytes as `{slugified-title}.{ext}`.
+- `download(format?)` downloads bytes: `pdf`/`epub` as `{slugified-title}.{ext}`, `cover` as `cover.jpg`, `wrap` as the first wraparound PDF.
 - `destroy()` removes the host, preview reader and object URLs.
 
 ## Tree-shaking and bundles

@@ -22,9 +22,10 @@ From the command line, the package installs a `pq-webprint` binary:
 pq-webprint validate path/to/book.printconfig
 pq-webprint plan path/to/book.printconfig --lang nl
 pq-webprint build path/to/book.printconfig --out out --lang nl --format pdf,epub,reader
+pq-webprint cover path/to/book.printconfig --out covers --pages 240 --lossless
 ```
 
-`build` writes `<slug>.pdf`, `<slug>.epub` and `<slug>.reader.json` into `--out` (default `./out`). `plan --json` prints the resolved config summary as JSON.
+`build` writes `<slug>.pdf`, `<slug>.epub` and `<slug>.reader.json` into `--out` (default `./out`). `cover` builds front covers and wraparounds (see [Covers and wraparounds](/guide/covers)). `plan --json` prints the resolved config summary as JSON.
 
 ## Minimal config
 
@@ -64,7 +65,7 @@ The canonical format uses one top-level key per output. Legacy `outputs.pdf`, `o
 | `extends`, `include` | Config files merged before this one. Strings or arrays. |
 | `metadata` | `title`, `subtitle`, `author`, `language`, `languages`, `description`, `keywords`, `identifier`, `publisher`, `rights`, `edition`, `cover`. |
 | `source` | Source adapter settings. `adapter: "content"` uses `content`; `root`, `parts` and `chapters` derive chapters when `content` is empty. Markdown and project adapters read their own keys. |
-| `content` | `chapters`, `frontMatter`, `backMatter`; each entry has a file or inline content. |
+| `content` | `chapters`, `frontMatter`, `backMatter`, `chapterMeta`; each entry has a file or inline content. `chapterMeta` rules render chapter YAML frontmatter values (for example `(Clix: %key%)` from `clicky_number`). |
 | `style` | Shared `fontFamily`, `fontSize`, `lineHeight`, `paragraphSpacing`, `colors` and shared `css` or `cssFiles` (`styleCss`). |
 | `features` | Shared switches: `cover`, `toc`, `outline`. |
 | `pdf` | `enabled`, `theme`, `trim`, `page` (`preset`, `orientation`, `width`, `height`, `unit`, `margin`, `margins`), `margins` (inches: `outer`, `inner`, `top`, `bottom`), `typography`, `header`, `footer`, `pageNumbers`, `cover`, `toc` (boolean or `{ enabled, pageNumbers, icons }`), `outline`, `chapterPageBreaks`, `encryption`, `css`, `cssFiles`, `inlineCss` (PDF-only), `dropCaps`, `runningHeaders`, `rectoStarts`, `fonts`, `frontMatter`. |
@@ -75,7 +76,7 @@ The canonical format uses one top-level key per output. Legacy `outputs.pdf`, `o
 | `locales` | Per-language overlay blocks: `{ "nl": { "metadata": { "title": "..." } } }`. |
 | `hooks` | Hook object, module path, array of paths or `{ "module": "..." }`. The Python pipeline picks the Python module; the TypeScript pipeline picks `.js`/`.mjs`/`.cjs` entries. |
 | `injections` | Snippets: `{ "slot": "beforeChapter", "file": "note.html", "format": "html" }`. Slots: `head`, `beforeFrontMatter`, `afterFrontMatter`, `beforeToc`, `afterToc`, `beforePart`, `afterPart`, `beforeChapter`, `afterChapter`, `afterBody`. |
-| `cover`, `publish` | Cover and store settings. The Python `bookpipe` pipeline uses them for wraparounds, store listings and form fill. |
+| `cover`, `wrap`, `store` | Declarative cover design, wraparound targets and store/publish settings. Each accepts an inline object, a sidecar path (`.coverconfig`, `.wrapconfig`, `.storeconfig`) or `{ "file", ...overrides }`. See [Covers and wraparounds](/guide/covers). |
 | `projectFile`, `storeProfile` | Python-only project and store profile paths. |
 
 PDF typography keys: `font`, `boldFont`, `italicFont`, `headingFont`, `headingBoldFont`, `fontSize`, `lineHeight`, `paragraphSpacing`, `headingScale`, `align`, `textColor`, `headingColor`, `mutedColor`.
@@ -105,11 +106,11 @@ Both pipelines build the same canonical config for PDF and reflowable EPUB, and 
 | EPUB | Reflowable and fixed layout | Reflowable only (`layout: "fixed"` is rejected) |
 | Reader | Mountable web reader and reader output | No reader output |
 | Editor | Browser editor UI | No editor UI |
-| Store fill, covers, wraparound, listings | No | Playwright fill for D2D and KDP, cover engine, wraparounds, `publish.json` |
+| Store fill, covers, wraparound, listings | Declarative cover engine (`@pandaqi/pq-webprint/cover`, `cover` CLI command, editor Cover/Wrap tabs) | Playwright fill for D2D and KDP, declarative cover/wraparound engine, `publish.json` |
 | Hooks | JS module functions `beforeBuild`, `transformChapter`, `afterPdfPage`, `beforeEpub` | Python functions `transform_book`, `pdf_head`, `pdf_slot`, `epub_css`, `epub_slot`, `after_artifact` |
 | Injections | Renders `beforeChapter`, `afterChapter`, `beforeFrontMatter`, `afterFrontMatter` and `afterBody`; other slots are ignored | Renders every slot |
 | Placeholders in snippets | `{{title}}`, `{{subtitle}}`, `{{author}}`, `{{language}}`, `{{chapter}}`, `{{part}}` (empty) | Also `{{series}}`, `{{series_number}}`, `{{cycle}}`, `{{number}}` |
-| `projectFile`, `storeProfile`, `publish`, `cover` | Kept in config, not used for building | Used by build stages and store fill |
+| `projectFile`, `storeProfile`, `publish`, `store` | `store` and `publish` kept in config; store sidecars resolved | Used by build stages and store fill |
 
 ## Inheritance
 

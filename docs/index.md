@@ -84,6 +84,7 @@ mountEditor({ target: "#editor" });
 - [Reader guide](/guide/reader)
 - [EPUB guide](/guide/epub)
 - [Book config guide](/guide/config)
+- [Cover guide](/guide/covers)
 - [Editor guide](/guide/editor)
 - [Architecture](/architecture)
 - [Benchmarks](/benchmarks)

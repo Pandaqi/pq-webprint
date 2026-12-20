@@ -25,8 +25,10 @@ pq-webprint build my-book.printconfig --out out
 
 A shared `hooks` list can name `hooks.py` and `hooks.js`; each pipeline picks
 its own file. Fixed-layout EPUB, the editor and reader output are
-TypeScript-only; covers, wraparounds, store listings and fill are Python-only.
-See `../docs/guide/config.md` for the full key list and comparison table.
+TypeScript-only; store listings and fill are Python-only. Covers and
+wraparounds build in both pipelines. See `../docs/guide/config.md` for the
+full key list and comparison table, and `../docs/guide/covers.md` for the
+cover design format.
 
 ## Add a language
 
@@ -134,10 +136,10 @@ body target read `context.data["markdown"]`. For PDF slots use `pdf_slot`.
 
 ## Change the page trim
 
-Set `pdf.trim` and rebuild. Print wraps need a trim with checked measurements;
-`5.5x8.5in` is supported. For another trim, turn off paperback/hardcover in
-`cover.editions` or add the checked measurements to `cover/spec.py` with
-proof prints.
+Set `pdf.trim` and rebuild. A design cover (panels, layers or `targets`) works
+at any listed trim and uses `cover.targets` for spine and bleed
+measurements. Plain theme wraps need a trim with checked measurements;
+`5.5x8.5in` is supported by default.
 
 ## Add a new adapter or theme
 

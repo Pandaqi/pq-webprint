@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { validatePrintConfig } from "./core/validate";
+import { buildCoverFiles } from "./core/cover/book";
+import { createChromeCoverRenderer } from "./core/cover/node";
 import { buildBookFromFiles, loadPrintConfigFromFiles } from "./node";
 import type { BookOutputFormat, ResolvedPrintConfig } from "./core/types";
 
@@ -12,7 +15,7 @@ interface ParsedArgs
     flags: Record<string, string | true>;
 }
 
-const BOOLEAN_FLAGS = new Set(["--json", "--help", "-h"]);
+const BOOLEAN_FLAGS = new Set(["--json", "--help", "-h", "--lossless"]);
 const VALID_FORMATS: BookOutputFormat[] = ["pdf", "epub", "reader"];
 
 const HELP_TEXT = `pq-webprint - build PDF, EPUB and reader output from a .printconfig file
@@ -21,12 +24,20 @@ Usage:
   pq-webprint validate <config> [--lang CODE]
   pq-webprint plan <config> [--lang CODE] [--json]
   pq-webprint build <config> [--lang CODE] [--out DIR] [--format pdf,epub,reader]
+  pq-webprint cover <config> [--out DIR] [--pages N] [--edition LIST] [--platform LIST]
+                           [--paper NAME] [--lossless] [--web-size N] [--json]
 
 Options:
-  --lang CODE    Language or locale code (default: from config or file name)
-  --out DIR      Output directory for build (default: ./out)
-  --format LIST  Comma separated formats: pdf, epub, reader (default: enabled formats)
-  --json         Print plan as JSON
+  --lang CODE       Language or locale code (default: from config or file name)
+  --out DIR         Output directory (default: ./out)
+  --format LIST     Comma separated formats: pdf, epub, reader (default: enabled formats)
+  --pages N         Interior page count for wraparounds (default: cover.pages)
+  --edition LIST    Wrap editions to build: paperback, hardcover
+  --platform LIST   Wrap platforms to build: kdp, d2d
+  --paper NAME      Wrap paper: white, cream, groundwood
+  --lossless        Also write lossless PNG and PDF files where supported
+  --web-size N      Front cover WebP width in pixels (default: 900)
+  --json            Print plan or cover summary as JSON
 `;
 
 const flagValue = (flags: Record<string, string | true>, ...names: string[]): string | undefined =>
@@ -67,6 +78,23 @@ const parseArgs = (argv: string[]): ParsedArgs =>
         index += 1;
     }
     return parsed;
+};
+
+const listFlag = (flags: Record<string, string | true>, ...names: string[]): string[] | undefined =>
+{
+    const raw = flagValue(flags, ...names);
+    if(!raw) { return undefined; }
+    const values = raw.split(",").map((item) => item.trim().toLowerCase()).filter((item) => item.length > 0);
+    return values.length > 0 ? values : undefined;
+};
+
+const numberFlag = (flags: Record<string, string | true>, ...names: string[]): number | undefined =>
+{
+    const raw = flagValue(flags, ...names);
+    if(raw === undefined) { return undefined; }
+    const value = Number(raw);
+    if(!Number.isFinite(value) || value <= 0) { throw new Error(`Invalid number for ${names[0]}: ${raw}`); }
+    return value;
 };
 
 const requestedLocale = (flags: Record<string, string | true>): string | undefined =>
@@ -220,6 +248,95 @@ const runBuild = async (parsed: ParsedArgs): Promise<void> =>
     for(const target of written) { console.log(`Wrote ${target}`); }
 };
 
+const fetchCoverRef = async (ref: string): Promise<Uint8Array> =>
+{
+    const response = await fetch(ref);
+    if(!response.ok) { throw new Error(`Could not load ${ref}: HTTP ${response.status}`); }
+    return new Uint8Array(await response.arrayBuffer());
+};
+
+const readCoverBytes = (baseDir: string) => async (ref: string): Promise<Uint8Array> =>
+{
+    if(ref.startsWith("file:")) { return new Uint8Array(readFileSync(fileURLToPath(ref))); }
+    if(/^https?:/i.test(ref)) { return await fetchCoverRef(ref); }
+    const paths = isAbsolute(ref) ? [ref] : [resolve(baseDir, ref), resolve(ref)];
+    for(const path of paths)
+    {
+        try { return new Uint8Array(readFileSync(path)); }
+        catch { continue; }
+    }
+    throw new Error(`Could not load cover file: ${ref}`);
+};
+
+const runCover = async (parsed: ParsedArgs): Promise<void> =>
+{
+    const configPath = requireConfigPath(parsed);
+    const baseDir = dirname(resolve(configPath));
+    const config = await loadPrintConfigFromFiles(configPath, {
+        baseDir,
+        locale: requestedLocale(parsed.flags),
+    });
+    const cover = config.cover;
+    if(!cover || typeof cover !== "object" || Array.isArray(cover)) { throw new Error("This config has no cover block or cover sidecar."); }
+    const loadBytes = readCoverBytes(baseDir);
+    const loadText = async (ref: string): Promise<string> => new TextDecoder().decode(await loadBytes(ref));
+    const result = await buildCoverFiles({
+        config,
+        cover,
+        renderer: createChromeCoverRenderer(),
+        loadBytes,
+        loadText,
+        locale: config.locale,
+        pages: numberFlag(parsed.flags, "--pages"),
+        editions: listFlag(parsed.flags, "--edition", "--editions"),
+        platforms: listFlag(parsed.flags, "--platform", "--platforms"),
+        paper: flagValue(parsed.flags, "--paper"),
+        lossless: parsed.flags["--lossless"] === true || undefined,
+        webSize: numberFlag(parsed.flags, "--web-size"),
+    });
+    const outDir = resolve(flagValue(parsed.flags, "--out") ?? "out");
+    mkdirSync(outDir, { recursive: true });
+    const written: string[] = [];
+    for(const file of result.front)
+    {
+        const target = join(outDir, file.name);
+        writeFileSync(target, file.bytes);
+        written.push(target);
+    }
+    for(const wrap of result.wraps)
+    {
+        for(const file of wrap.files)
+        {
+            const target = join(outDir, file.name);
+            writeFileSync(target, file.bytes);
+            written.push(target);
+        }
+    }
+    if(parsed.flags["--json"])
+    {
+        console.log(JSON.stringify({
+            config: config.id,
+            scenes: result.scenes.map((scene) => ({
+                kind: scene.kind, width: scene.width, height: scene.height,
+                platform: scene.platform, edition: scene.edition, paper: scene.paper, pages: scene.pages,
+            })),
+            wraps: result.wraps.map((wrap) => ({
+                platform: wrap.platform, edition: wrap.edition, details: wrap.details,
+                files: wrap.files.map((file) => file.name),
+            })),
+            files: written,
+            warnings: result.warnings,
+        }, null, 2));
+        return;
+    }
+    for(const target of written) { console.log(`Wrote ${target}`); }
+    for(const wrap of result.wraps)
+    {
+        console.log(`${wrap.details.edition} (${wrap.platform}, ${wrap.details.paper} paper): ${wrap.details.pages} pages, spine ${wrap.details.spineIn} in, cover ${wrap.details.widthIn} x ${wrap.details.heightIn} in`);
+    }
+    for(const warning of result.warnings) { console.error(`NOTE: ${warning}`); }
+};
+
 const main = async (): Promise<void> =>
 {
     const parsed = parseArgs(process.argv.slice(2));
@@ -231,6 +348,7 @@ const main = async (): Promise<void> =>
     if(parsed.command === "validate") { await runValidate(parsed); return; }
     if(parsed.command === "plan") { await runPlan(parsed); return; }
     if(parsed.command === "build") { await runBuild(parsed); return; }
+    if(parsed.command === "cover") { await runCover(parsed); return; }
     throw new Error(`Unknown command: ${parsed.command}. Run pq-webprint --help.`);
 };
 

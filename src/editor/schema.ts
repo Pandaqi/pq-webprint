@@ -49,6 +49,7 @@ export const EDITOR_GROUPS: EditorGroup[] = [
     { id: "pdf", title: "PDF layout", formats: ["pdf"] },
     { id: "epub", title: "EPUB options", formats: ["epub"] },
     { id: "reader", title: "Reader options", formats: ["reader"] },
+    { id: "cover", title: "Cover design", formats: ["cover", "wrap"], hint: "Full layer design lives in cover.layers in Config JSON." },
     { id: "strings", title: "Strings" },
 ];
 
@@ -117,6 +118,13 @@ export const EDITOR_FIELDS: EditorField[] = [
     { path: "outputs.reader.controls", label: "Show controls", type: "checkbox", group: "reader" },
     { path: "outputs.reader.height", label: "Reader height", type: "text", group: "reader", placeholder: "560px" },
     { path: "outputs.reader.persistKey", label: "Persist key", type: "text", group: "reader", placeholder: "my-book" },
+
+    { path: "cover.trim", label: "Trim size", type: "text", group: "cover", formats: ["cover", "wrap"], placeholder: "5.5x8.5in" },
+    { path: "cover.dpi", label: "DPI", type: "number", group: "cover", formats: ["cover", "wrap"], min: 72, max: 600, step: 1 },
+    { path: "cover.pages", label: "Page count", type: "number", group: "cover", formats: ["cover", "wrap"], min: 1, max: 3000, step: 1, hint: "Interior pages. Also read from the built PDF for wraps." },
+    { path: "cover.image", label: "Front image", type: "text", group: "cover", formats: ["cover", "wrap"], placeholder: "art/painting.webp" },
+    { path: "cover.blurb", label: "Back blurb", type: "textarea", group: "cover", formats: ["cover", "wrap"] },
+    { path: "cover.lossless", label: "Lossless outputs", type: "checkbox", group: "cover", formats: ["cover", "wrap"] },
 
     { path: "strings.tocTitle", label: "Contents title", type: "text", group: "strings", placeholder: "Contents" },
 ];

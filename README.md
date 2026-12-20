@@ -11,7 +11,7 @@ Use two supported paths.
 - **Paginate**: turn HTML + paged-media CSS into a printable file, properly formatted.
 - **Code**: turn JS + raw code/data into a printable file, properly formatted. 
 
-One repository holds two packages that share one `.printconfig` format: this TypeScript package and the Python `bookpipe` package in `python/`. The TypeScript side adds the browser editor, web reader and fixed-layout EPUB; the Python side adds MuPDF PDF output, cover and wraparound rendering, store listings and Draft2Digital/KDP form fill. A package release bumps both package versions, publishes npm and, when a `PYPI_TOKEN` secret exists, publishes the Python package to PyPI from the same tag. Shared conformance fixtures live in `fixtures/`.
+One repository holds two packages that share one `.printconfig` format: this TypeScript package and the Python `bookpipe` package in `python/`. The TypeScript side adds the browser editor, web reader and fixed-layout EPUB; the Python side adds MuPDF PDF output, store listings and Draft2Digital/KDP form fill. Covers and wraparound files build in both pipelines from one cover design config, loaded from one `.printconfig` or optional `.coverconfig`, `.wrapconfig` and `.storeconfig` sidecars. A package release bumps both package versions, publishes npm and, when a `PYPI_TOKEN` secret exists, publishes the Python package to PyPI from the same tag. Shared conformance fixtures live in `fixtures/`.
 
 Pick from three supported output formats.
 

@@ -66,6 +66,14 @@
       "types": "./dist/config/node.d.ts",
       "default": "./dist/config/node.js"
     },
+    "./cover": {
+      "types": "./dist/config/core/cover/book.d.ts",
+      "default": "./dist/config/core/cover/book.js"
+    },
+    "./cover/node": {
+      "types": "./dist/config/core/cover/node.d.ts",
+      "default": "./dist/config/core/cover/node.js"
+    },
     "./editor": {
       "types": "./dist/editor/index.d.ts",
       "default": "./dist/editor/index.js"

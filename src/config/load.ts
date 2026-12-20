@@ -1,5 +1,6 @@
+import type { CoverConfig } from "./core/cover/types";
 import {
-    applyLocale, cloneValue, inferLocaleFromName, mergePrintConfigs, parsePrintConfig, resolveBookMetadata, resolveStrings,
+    applyLocale, cloneValue, inferLocaleFromName, mergeObjects, mergePrintConfigs, parsePrintConfig, resolveBookMetadata, resolveStrings,
 } from "./core/merge";
 import { normalizePrintConfig } from "./core/normalize";
 import type { PrintConfig, ResolvedPrintConfig } from "./core/types";
@@ -203,6 +204,83 @@ const rewriteBlockCssRefs = (copy: Record<string, object>, baseUrl: string): voi
     }
 };
 
+const rewritePathField = (target: object, key: string, baseUrl: string): void =>
+{
+    const value = Reflect.get(target, key);
+    if(typeof value === "string") { Reflect.set(target, key, resolveUrlRef(value, baseUrl)); }
+};
+
+const rewriteAssetMap = (holder: object, key: string, baseUrl: string): void =>
+{
+    const map = Reflect.get(holder, key);
+    if(!isPlainObject(map)) { return; }
+    for(const name of Object.keys(map))
+    {
+        const value = Reflect.get(map, name);
+        if(typeof value === "string") { Reflect.set(map, name, resolveUrlRef(value, baseUrl)); continue; }
+        if(!isPlainObject(value)) { continue; }
+        for(const refKey of ["path", "file", "src"])
+        {
+            const refValue = Reflect.get(value, refKey);
+            if(typeof refValue === "string") { Reflect.set(value, refKey, resolveUrlRef(refValue, baseUrl)); }
+        }
+    }
+};
+
+const rewriteCoverRefs = (cover: object, baseUrl: string): void =>
+{
+    rewriteAssetMap(cover, "assets", baseUrl);
+    rewriteAssetMap(cover, "fonts", baseUrl);
+    for(const key of ["htmlFile", "html_file"]) { rewritePathField(cover, key, baseUrl); }
+    for(const key of ["image", "sourceImage", "source_image"])
+    {
+        const value = Reflect.get(cover, key);
+        if(typeof value === "string" && !value.startsWith("asset:")) { Reflect.set(cover, key, resolveUrlRef(value, baseUrl)); }
+    }
+    for(const key of ["front", "back", "spine"])
+    {
+        const panel = Reflect.get(cover, key);
+        if(isPlainObject(panel)) { rewriteCoverRefs(panel, baseUrl); }
+    }
+};
+
+const rewriteDescriptionRef = (store: object, baseUrl: string): void =>
+{
+    const description = Reflect.get(store, "description");
+    if(!isPlainObject(description)) { return; }
+    const file = Reflect.get(description, "file");
+    if(typeof file === "string") { Reflect.set(description, "file", resolveUrlRef(file, baseUrl)); }
+};
+
+const rewriteStoreRefs = (holder: object, baseUrl: string): void =>
+{
+    const languages = Reflect.get(holder, "languages");
+    if(!isPlainObject(languages)) { return; }
+    for(const locale of Object.keys(languages))
+    {
+        const entry = Reflect.get(languages, locale);
+        if(isPlainObject(entry) && isPlainObject(Reflect.get(entry, "store")))
+        {
+            rewriteDescriptionRef(Reflect.get(entry, "store") as object, baseUrl);
+        }
+    }
+};
+
+const rewriteSidecarRef = (record: Record<string, object>, key: string, baseUrl: string): void =>
+{
+    const value = Reflect.get(record, key);
+    if(typeof value === "string") { Reflect.set(record, key, resolveUrlRef(value, baseUrl)); return; }
+    if(!isPlainObject(value)) { return; }
+    const file = Reflect.get(value, "file");
+    if(typeof file === "string") { Reflect.set(value, "file", resolveUrlRef(file, baseUrl)); }
+};
+
+const isCoverLike = (copy: Record<string, object>): boolean =>
+{
+    return ["assets", "fonts", "front", "back", "spine", "background", "texts", "vars", "editions", "platforms", "targets"]
+        .some((key) => Reflect.get(copy, key) !== undefined);
+};
+
 const rewriteConfigRefs = (config: PrintConfig, baseUrl: string): PrintConfig =>
 {
     const copy = cloneValue(config) as Record<string, object>;
@@ -222,6 +300,15 @@ const rewriteConfigRefs = (config: PrintConfig, baseUrl: string): PrintConfig =>
     rewriteHookRefs(copy, baseUrl);
     rewriteInjectionRefs(copy, baseUrl);
     rewriteLocaleRefs(copy, baseUrl);
+    for(const key of ["cover", "wrap", "store"]) { rewriteSidecarRef(copy, key, baseUrl); }
+    const coverValue = Reflect.get(copy, "cover");
+    if(isPlainObject(coverValue)) { rewriteCoverRefs(coverValue, baseUrl); }
+    const wrapValue = Reflect.get(copy, "wrap");
+    if(isPlainObject(wrapValue)) { rewriteCoverRefs(wrapValue, baseUrl); }
+    if(isCoverLike(copy)) { rewriteCoverRefs(copy, baseUrl); }
+    const storeValue = Reflect.get(copy, "store");
+    if(isPlainObject(storeValue)) { rewriteStoreRefs(storeValue, baseUrl); }
+    rewriteStoreRefs(copy, baseUrl);
     return copy as PrintConfig;
 };
 
@@ -249,6 +336,76 @@ const loadReferenceList = async (
     return loaded;
 };
 
+const cleanSidecar = (content: CoverConfig): CoverConfig =>
+{
+    const copy: CoverConfig = { ...content };
+    Reflect.deleteProperty(copy, "formatVersion");
+    Reflect.deleteProperty(copy, "version");
+    Reflect.deleteProperty(copy, "id");
+    Reflect.deleteProperty(copy, "$schema");
+    return copy;
+};
+
+const resolveSidecar = async (
+    value: object | string | undefined,
+    baseRef: string,
+    context: LoadContext,
+    active: Set<string>,
+): Promise<CoverConfig> =>
+{
+    if(value === undefined) { return {}; }
+    if(typeof value === "string")
+    {
+        const loaded = await loadExternalConfig(resolveUrlRef(value, baseRef), context, active) as CoverConfig;
+        return cleanSidecar(loaded);
+    }
+    if(!isPlainObject(value)) { return {}; }
+    const file = Reflect.get(value, "file");
+    const inline = cloneValue(value) as CoverConfig;
+    Reflect.deleteProperty(inline, "file");
+    let base: CoverConfig = {};
+    if(typeof file === "string")
+    {
+        base = await loadExternalConfig(resolveUrlRef(file, baseRef), context, active) as CoverConfig;
+    }
+    const inlineResolved = Object.keys(inline).length > 0
+        ? await loadParsedConfig(inline as PrintConfig, baseRef, context, active) as CoverConfig
+        : {};
+    return cleanSidecar(mergeObjects(base, inlineResolved, false) as CoverConfig);
+};
+
+const resolveSidecars = async (
+    merged: PrintConfig,
+    baseRef: string,
+    context: LoadContext,
+    active: Set<string>,
+): Promise<PrintConfig> =>
+{
+    const record = merged as Record<string, object>;
+    const hasCover = Reflect.get(record, "cover") !== undefined;
+    const hasWrap = Reflect.get(record, "wrap") !== undefined;
+    const hasStore = Reflect.get(record, "store") !== undefined;
+    if(!hasCover && !hasWrap && !hasStore) { return merged; }
+    const coverBlock = hasCover ? await resolveSidecar(Reflect.get(record, "cover"), baseRef, context, active) : {};
+    const wrapBlock = hasWrap ? await resolveSidecar(Reflect.get(record, "wrap"), baseRef, context, active) : {};
+    let result = merged;
+    if(hasCover || hasWrap)
+    {
+        const own: Record<string, object> = cloneValue(merged as object) as Record<string, object>;
+        Reflect.deleteProperty(own, "wrap");
+        Reflect.set(own, "cover", mergeObjects(coverBlock, wrapBlock, false) as object);
+        result = own as PrintConfig;
+    }
+    if(hasStore)
+    {
+        const storeBlock = await resolveSidecar(Reflect.get(record, "store"), baseRef, context, active);
+        const own: Record<string, object> = cloneValue(result as object) as Record<string, object>;
+        Reflect.deleteProperty(own, "store");
+        result = mergeObjects(own, storeBlock, false) as PrintConfig;
+    }
+    return result;
+};
+
 const loadParsedConfig = async (
     config: PrintConfig,
     baseRef: string,
@@ -260,7 +417,8 @@ const loadParsedConfig = async (
     const includes = await loadReferenceList(refsOf(resolvedConfig.include), baseRef, context, active);
     const parents = await loadReferenceList(refsOf(resolvedConfig.extends), baseRef, context, active);
     const own = withoutInheritanceKeys(resolvedConfig);
-    return mergePrintConfigs(...includes, ...parents, own);
+    const merged = mergePrintConfigs(...includes, ...parents, own);
+    return await resolveSidecars(merged, baseRef, context, active);
 };
 
 const loadExternalConfig = async (ref: string, context: LoadContext, active: Set<string>): Promise<PrintConfig> =>

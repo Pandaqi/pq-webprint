@@ -70,13 +70,14 @@ same keys:
 - `hooks` can be a string, an array or `{ "module": "..." }`. Python picks the
   first non-`.js` reference (or the module object); the TypeScript package
   picks `.js`/`.mjs`/`.cjs` entries. A shared config can list both.
-- `publish`, `cover`, `projectFile` and `storeProfile` are used by the Python
-  pipeline and are kept unchanged by the TypeScript loader.
+- `cover`, `wrap` and `store` may be objects or paths to `.coverconfig`, `.wrapconfig` and `.storeconfig` sidecars. Both loaders merge sidecars into the config and rebase relative asset paths.
+- Covers and wraparounds use one declarative design format in both pipelines (front, back and spine panels, layers, template tokens, fonts, assets, `targets`). `content.chapterMeta` renders frontmatter params as chapter metadata in both.
+- `projectFile` and `storeProfile` are used by the Python pipeline and are kept unchanged by the TypeScript loader.
 
 A canonical config that builds with `@pandaqi/pq-webprint` also builds with
-`bookpipe` for PDF and reflowable EPUB. Fixed-layout EPUB, the browser editor
-and the web reader are TypeScript-only; cover/wraparound rendering, store
-listings and D2D/KDP form fill are Python-only. See
+`bookpipe` for PDF, reflowable EPUB, covers and wraparound files. Fixed-layout
+EPUB, the browser editor and the web reader are TypeScript-only; store
+listings, store fill and D2D/KDP form fill are Python-only. See
 `../docs/guide/config.md` for the full comparison.
 
 The TypeScript package also installs a Node CLI for local builds:
@@ -85,6 +86,7 @@ The TypeScript package also installs a Node CLI for local builds:
 pq-webprint validate path/to/my-book.printconfig
 pq-webprint plan     path/to/my-book.printconfig --lang nl
 pq-webprint build    path/to/my-book.printconfig --out out
+pq-webprint cover    path/to/my-book.printconfig --out out --editions paperback,hardcover --platforms kdp,d2d
 ```
 
 ## Layout

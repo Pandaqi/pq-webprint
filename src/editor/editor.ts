@@ -4,13 +4,13 @@ import { renderEditorForm } from "./form";
 import { createLayout, make } from "./layout";
 import { createPreviewController } from "./preview";
 import {
-    buildEditorBook, cloneEditorConfig, configFileNames, fileText, lookupEditorFile, normalizeEditorFiles,
-    parseEditorConfigString, setAtPath, type EditorFieldValue,
+    buildEditorBook, cloneEditorConfig, configFileNames, downloadEditorCover, fileText, lookupEditorFile,
+    normalizeEditorFiles, parseEditorConfigString, setAtPath, type EditorFieldValue,
 } from "./state";
 import { EDITOR_CSS } from "./styles";
 import type { EditorFilesInput, EditorFormat, EditorInstance, EditorOptions } from "./types";
 
-const FORMATS: EditorFormat[] = ["pdf", "epub", "reader"];
+const FORMATS: EditorFormat[] = ["pdf", "epub", "reader", "cover", "wrap"];
 
 interface EditorState
 {
@@ -27,6 +27,12 @@ interface EditorState
     destroyed: boolean;
 }
 
+const downloadCoverFile = async (input: Parameters<typeof downloadEditorCover>[0]): Promise<void> =>
+{
+    const files = await downloadEditorCover(input);
+    for(const file of files) { downloadBytes(file.bytes, file.name, file.mimeType); }
+};
+
 const resolveTarget = (target: HTMLElement | string): HTMLElement =>
 {
     const node = typeof target === "string" ? document.querySelector(target) : target;
@@ -38,6 +44,8 @@ const formatLabel = (format: EditorFormat): string =>
 {
     if(format === "pdf") { return "PDF"; }
     if(format === "epub") { return "EPUB"; }
+    if(format === "cover") { return "Cover"; }
+    if(format === "wrap") { return "Wrap"; }
     return "Reader";
 };
 
@@ -112,11 +120,22 @@ const outputSize = (result: BookBuildResult, format: EditorFormat): number | und
 {
     if(format === "pdf") { return result.pdf?.length; }
     if(format === "epub") { return result.epub?.length; }
+    if(format === "cover" || format === "wrap")
+    {
+        return result.coverPreview?.items.reduce((total, item) => total + item.svg.length, 0);
+    }
     return result.reader ? JSON.stringify(result.reader.source).length : undefined;
 };
 
 const describeResult = (result: BookBuildResult, format: EditorFormat): string =>
 {
+    if(result.coverPreview)
+    {
+        const count = result.coverPreview.items.length;
+        const kind = result.coverPreview.kind === "front" ? "cover" : "wrap";
+        const pages = result.coverPreview.pages ? ` \u00b7 ${result.coverPreview.pages} pages` : "";
+        return `${count} ${kind}${count === 1 ? "" : "s"}${pages}`;
+    }
     const chapterCount = result.chapters.length;
     const chapterLabel = chapterCount === 1 ? "chapter" : "chapters";
     const chapters = `${chapterCount} ${chapterLabel}`;
@@ -161,6 +180,7 @@ export const mountEditor = (options: EditorOptions): EditorInstance =>
         layout.downloadButton.disabled = state.building;
         layout.downloadButton.textContent = `Download ${formatLabel(state.format)}`;
     };
+
 
     const renderForm = (): void =>
     {
@@ -329,12 +349,17 @@ export const mountEditor = (options: EditorOptions): EditorInstance =>
         }, delay);
     };
 
-    const download = async (format?: "pdf" | "epub"): Promise<void> =>
+    const download = async (format?: EditorFormat): Promise<void> =>
     {
         await ready;
         const targetFormat = format ?? state.format;
         if(targetFormat === "reader") { return; }
         if(state.buildTimer !== undefined) { clearTimeout(state.buildTimer); state.buildTimer = undefined; }
+        if(targetFormat === "cover" || targetFormat === "wrap")
+        {
+            await downloadCoverFile(buildInput(targetFormat));
+            return;
+        }
         const result = await buildEditorBook(buildInput(targetFormat));
         const bytes = result[targetFormat];
         if(!bytes) { return; }

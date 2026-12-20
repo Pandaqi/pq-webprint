@@ -1,9 +1,15 @@
 import { buildBook } from "../config/index";
 import { loadPrintConfig } from "../config/load";
 import { cloneValue, parsePrintConfig } from "../config/core/merge";
+import {
+    buildCoverFiles, compileFrontScene, compileWrapScene, coverEditions, coverPlatforms, trimOf, wrapDetails,
+} from "../config/core/cover/book";
+import { createBrowserCoverRenderer } from "../config/core/cover/render";
 import type {
-    BookBuildResult, BookFileMap, BookFileValue, BookHooks, BookOutputFormat, PrintConfig,
+    BookBuildResult, BookFileMap, BookFileValue, BookHooks, BookOutputFormat, CoverPreview, CoverPreviewItem,
+    PrintConfig, ResolvedPrintConfig,
 } from "../config/core/types";
+import type { CoverConfig, LoadBytes, LoadText } from "../config/core/cover/types";
 import type { EditorFilesInput, EditorFormat } from "./types";
 
 export type EditorValue = object | string | number | boolean | null | undefined;
@@ -290,7 +296,16 @@ export interface EditorBuildInput
     hooksSource: string;
 }
 
-export const buildEditorBook = async (input: EditorBuildInput): Promise<BookBuildResult> =>
+interface EditorLoaders
+{
+    loadText: LoadText;
+    loadBytes: LoadBytes;
+    loadHooksModule: (ref: string) => Promise<object>;
+    loaded: ResolvedPrintConfig;
+    hooks: BookHooks;
+}
+
+const loadEditorBook = async (input: EditorBuildInput): Promise<EditorLoaders> =>
 {
     const files = input.files;
     const prepared = prepareEditorConfig(input.config, files);
@@ -319,18 +334,154 @@ export const buildEditorBook = async (input: EditorBuildInput): Promise<BookBuil
         baseUrl: "https://editor.pq-webprint.local/",
         loadText,
     });
+    return { loadText, loadBytes, loadHooksModule, loaded, hooks };
+};
+
+const coverBlockOf = (loaded: ResolvedPrintConfig): CoverConfig | undefined =>
+{
+    const cover = loaded.cover;
+    if(!cover || typeof cover !== "object" || Array.isArray(cover)) { return undefined; }
+    return cover;
+};
+
+const pdfPageCount = (bytes: Uint8Array | undefined): number =>
+{
+    if(!bytes || bytes.length === 0) { return 0; }
+    const text = new TextDecoder("latin1").decode(bytes);
+    let maximum = 0;
+    const pattern = /\/Type\s*\/Pages[\s\S]{0,600}?\/Count\s+(\d+)/g;
+    let match: RegExpExecArray | null = null;
+    while((match = pattern.exec(text)) !== null)
+    {
+        const count = Number(match[1]);
+        if(Number.isFinite(count) && count > maximum) { maximum = count; }
+    }
+    return maximum;
+};
+
+const wrapPageCount = async (
+    input: EditorBuildInput,
+    context: EditorLoaders,
+    cover: CoverConfig,
+): Promise<number> =>
+{
+    const configured = Number(Reflect.get(cover, "pages") ?? 0);
+    if(Number.isFinite(configured) && configured > 0) { return configured; }
+    const built = await buildBook({
+        config: context.loaded,
+        locale: input.locale,
+        files: input.files,
+        outputs: ["pdf"],
+        hooks: context.hooks,
+        loadText: context.loadText,
+        loadBytes: context.loadBytes,
+        loadHooksModule: context.loadHooksModule,
+    });
+    const pages = pdfPageCount(built.pdf);
+    if(pages > 0) { return pages; }
+    throw new Error("Could not read the interior page count. Set cover.pages in the config.");
+};
+
+const wrapSelection = (cover: CoverConfig): { editions: string[]; platforms: string[] } =>
+{
+    const editions = coverEditions(cover).filter((item) => item === "paperback" || item === "hardcover");
+    const platforms = coverPlatforms(cover).filter((item) => item === "kdp" || item === "d2d");
+    return {
+        editions: editions.length > 0 ? editions : ["paperback"],
+        platforms: platforms.length > 0 ? platforms : ["kdp"],
+    };
+};
+
+const buildCoverPreview = async (input: EditorBuildInput, context: EditorLoaders): Promise<BookBuildResult> =>
+{
+    const cover = coverBlockOf(context.loaded);
+    if(!cover) { throw new Error("This config has no cover block or cover sidecar."); }
+    const metadata = context.loaded.metadata ?? {};
+    const base = {
+        config: context.loaded, locale: context.loaded.locale ?? input.locale ?? "en",
+        metadata: { ...metadata, title: metadata.title ?? "Untitled" }, chapters: [], coverImage: undefined,
+    };
+    const loadOptions = {
+        config: context.loaded, cover, locale: base.locale,
+        loadBytes: context.loadBytes, loadText: context.loadText,
+    };
+    if(input.format === "cover")
+    {
+        const scene = await compileFrontScene(loadOptions);
+        const preview: CoverPreview = {
+            kind: "front",
+            items: [{ name: "front", svg: scene.svg, width: scene.width, height: scene.height }],
+        };
+        return { ...base, coverPreview: preview };
+    }
+    const pages = await wrapPageCount(input, context, cover);
+    const selection = wrapSelection(cover);
+    const trim = trimOf(context.loaded, cover);
+    const items: CoverPreviewItem[] = [];
+    const warnings: string[] = [];
+    for(const platform of selection.platforms)
+    {
+        for(const edition of selection.editions)
+        {
+            if(platform === "d2d" && edition === "hardcover")
+            {
+                warnings.push("Draft2Digital has no hardcover; skipping it.");
+                continue;
+            }
+            const details = wrapDetails({ platform, edition, pages, trim, cover, config: context.loaded, locale: base.locale });
+            const scene = await compileWrapScene({ ...loadOptions, platform, edition, pages });
+            items.push({
+                name: `${edition} \u00b7 ${platform} \u00b7 ${details.paper} paper`,
+                svg: scene.svg, width: scene.width, height: scene.height, warnings: details.warnings,
+            });
+        }
+    }
+    const preview: CoverPreview = { kind: "wrap", items, pages, warnings };
+    return { ...base, coverPreview: preview };
+};
+
+export const buildEditorBook = async (input: EditorBuildInput): Promise<BookBuildResult> =>
+{
+    const context = await loadEditorBook(input);
+    if(input.format === "cover" || input.format === "wrap") { return await buildCoverPreview(input, context); }
     const outputs: BookOutputFormat[] = input.format === "epub" ? ["epub", "reader"] : [input.format];
     return await buildBook({
-        config: loaded,
+        config: context.loaded,
         locale: input.locale,
-        files,
+        files: input.files,
         outputs,
-        hooks,
-        loadText,
-        loadBytes,
-        loadHooksModule,
+        hooks: context.hooks,
+        loadText: context.loadText,
+        loadBytes: context.loadBytes,
+        loadHooksModule: context.loadHooksModule,
     });
 };
+
+export const downloadEditorCover = async (
+    input: EditorBuildInput,
+): Promise<{ bytes: Uint8Array; name: string; mimeType: string }[]> =>
+{
+    const context = await loadEditorBook(input);
+    const cover = coverBlockOf(context.loaded);
+    if(!cover) { throw new Error("This config has no cover block or cover sidecar."); }
+    const selection = wrapSelection(cover);
+    const pages = input.format === "wrap" ? await wrapPageCount(input, context, cover) : undefined;
+    const result = await buildCoverFiles({
+        config: context.loaded, cover, renderer: createBrowserCoverRenderer(),
+        locale: input.locale, loadText: context.loadText, loadBytes: context.loadBytes,
+        pages, editions: input.format === "cover" ? ["front"] : selection.editions,
+        platforms: input.format === "cover" ? undefined : selection.platforms, lossless: false,
+    });
+    if(input.format !== "cover")
+    {
+        return result.wraps.flatMap((wrap) => wrap.files
+            .filter((file) => file.name.endsWith(".pdf"))
+            .map((file) => ({ bytes: file.bytes, name: file.name, mimeType: "application/pdf" })));
+    }
+    const jpg = result.front.find((file) => file.name === "cover.jpg") ?? result.front[0];
+    return jpg ? [{ bytes: jpg.bytes, name: "cover.jpg", mimeType: "image/jpeg" }] : [];
+};
+
 
 export const parseEditorConfigString = (text: string, name = "editor"): PrintConfig =>
 {

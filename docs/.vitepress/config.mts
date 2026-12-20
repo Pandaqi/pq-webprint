@@ -9,6 +9,7 @@ export default defineConfig({
         nav: [
             { text: "Guide", link: "/guide/pagination" },
             { text: "Book config", link: "/guide/config" },
+            { text: "Covers", link: "/guide/covers" },
             { text: "Editor", link: "/guide/editor" },
             { text: "Reader", link: "/guide/reader" },
             { text: "EPUB", link: "/guide/epub" },
@@ -25,6 +26,7 @@ export default defineConfig({
                     { text: "Reader", link: "/guide/reader" },
                     { text: "EPUB", link: "/guide/epub" },
                     { text: "Book config", link: "/guide/config" },
+                    { text: "Covers", link: "/guide/covers" },
                     { text: "Editor", link: "/guide/editor" },
                     { text: "Architecture", link: "/architecture" },
                     { text: "Benchmarks", link: "/benchmarks" },

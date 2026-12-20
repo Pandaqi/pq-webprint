@@ -17,7 +17,7 @@ export interface EditorLayout
     previewColumn: HTMLElement;
 }
 
-const FORMATS: EditorFormat[] = ["pdf", "epub", "reader"];
+const FORMATS: EditorFormat[] = ["pdf", "epub", "reader", "cover", "wrap"];
 
 export const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] =>
 {
@@ -31,6 +31,8 @@ const formatLabel = (format: EditorFormat): string =>
 {
     if(format === "pdf") { return "PDF"; }
     if(format === "epub") { return "EPUB"; }
+    if(format === "cover") { return "Cover"; }
+    if(format === "wrap") { return "Wrap"; }
     return "Reader";
 };
 
@@ -65,7 +67,10 @@ export const createLayout = (): EditorLayout =>
     brand.append(mark, brandText);
     const tabsWrap = make("div", "tabs");
     tabsWrap.setAttribute("role", "tablist");
-    const tabs = { pdf: createTab("pdf"), epub: createTab("epub"), reader: createTab("reader") };
+    const tabs = {
+        pdf: createTab("pdf"), epub: createTab("epub"), reader: createTab("reader"),
+        cover: createTab("cover"), wrap: createTab("wrap"),
+    };
     for(const format of FORMATS) { tabsWrap.append(tabs[format]); }
     const actions = make("div", "actions");
     const status = make("span", "status", "Ready");

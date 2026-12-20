@@ -127,14 +127,18 @@ def save_png(image: Image.Image, target: Path, dpi: int) -> Path:
     return target
 
 
-def save_pdf(image: Image.Image, target: Path, dpi: int, lossless: bool = False) -> Path:
+def save_pdf(image: Image.Image, target: Path, dpi: int, lossless: bool = False,
+             page_size: tuple[float, float] | None = None) -> Path:
     try:
         import pymupdf
     except ImportError:
         fail("PyMuPDF is needed to write the cover PDF. Run: pip install pymupdf")
     target.parent.mkdir(parents=True, exist_ok=True)
-    width, height = image.size
-    rect = pymupdf.Rect(0, 0, width * 72 / dpi, height * 72 / dpi)
+    if page_size is not None:
+        rect = pymupdf.Rect(0, 0, page_size[0] * 72, page_size[1] * 72)
+    else:
+        width, height = image.size
+        rect = pymupdf.Rect(0, 0, width * 72 / dpi, height * 72 / dpi)
     buffer = io.BytesIO()
     if lossless:
         image.convert("RGB").save(buffer, "PNG")

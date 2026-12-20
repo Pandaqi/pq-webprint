@@ -128,8 +128,85 @@ def _rebase_block_refs(block, fragment_dir: Path, base_dir: Path):
     return entry
 
 
+def _rebase_cover_refs(cover, fragment_dir: Path, base_dir: Path):
+    if not isinstance(cover, dict):
+        return cover
+    entry = copy.deepcopy(cover)
+    for map_key in ("assets", "fonts"):
+        table = entry.get(map_key)
+        if not isinstance(table, dict):
+            continue
+        rebased = {}
+        for name, value in table.items():
+            if isinstance(value, str):
+                rebased[name] = _rebase(value, fragment_dir, base_dir)
+                continue
+            if isinstance(value, dict):
+                item = copy.deepcopy(value)
+                for ref_key in ("path", "file", "src"):
+                    if isinstance(item.get(ref_key), str):
+                        item[ref_key] = _rebase(item[ref_key], fragment_dir, base_dir)
+                rebased[name] = item
+                continue
+            rebased[name] = value
+        entry[map_key] = rebased
+    for key in ("htmlFile", "html_file"):
+        if isinstance(entry.get(key), str):
+            entry[key] = _rebase(entry[key], fragment_dir, base_dir)
+    for key in ("image", "sourceImage", "source_image"):
+        value = entry.get(key)
+        if isinstance(value, str) and not value.startswith("asset:"):
+            entry[key] = _rebase(value, fragment_dir, base_dir)
+    for key in ("front", "back", "spine"):
+        if isinstance(entry.get(key), dict):
+            entry[key] = _rebase_cover_refs(entry[key], fragment_dir, base_dir)
+    return entry
+
+
+def _rebase_store_refs(holder, fragment_dir: Path, base_dir: Path):
+    if not isinstance(holder, dict):
+        return holder
+    entry = copy.deepcopy(holder)
+    languages = entry.get("languages")
+    if not isinstance(languages, dict):
+        return entry
+    for lang, lang_block in languages.items():
+        if not isinstance(lang_block, dict):
+            continue
+        store = lang_block.get("store")
+        if not isinstance(store, dict):
+            continue
+        description = store.get("description")
+        if isinstance(description, dict) and isinstance(description.get("file"), str):
+            description["file"] = _rebase(description["file"], fragment_dir, base_dir)
+    return entry
+
+
+def _rebase_sidecar_ref(entry, key: str, fragment_dir: Path, base_dir: Path):
+    if key in ("cover", "wrap"):
+        return _rebase_cover_refs(entry, fragment_dir, base_dir)
+    return _rebase_store_refs(entry, fragment_dir, base_dir)
+
+
 def _rebase_config_refs(data: dict, fragment_dir: Path, base_dir: Path) -> dict:
     out = copy.deepcopy(data)
+    for key in ("cover", "wrap", "store"):
+        value = out.get(key)
+        if isinstance(value, str):
+            out[key] = _rebase(value, fragment_dir, base_dir)
+            continue
+        if isinstance(value, dict):
+            entry = copy.deepcopy(value)
+            if isinstance(entry.get("file"), str):
+                entry["file"] = _rebase(entry["file"], fragment_dir, base_dir)
+            out[key] = _rebase_sidecar_ref(entry, key, fragment_dir, base_dir)
+    if isinstance(out.get("cover"), dict):
+        out["cover"] = _rebase_cover_refs(out["cover"], fragment_dir, base_dir)
+    if isinstance(out.get("wrap"), dict):
+        out["wrap"] = _rebase_cover_refs(out["wrap"], fragment_dir, base_dir)
+    if any(key in out for key in ("front", "back", "spine", "assets", "fonts")):
+        out = _rebase_cover_refs(out, fragment_dir, base_dir)
+    out = _rebase_store_refs(out, fragment_dir, base_dir)
     if isinstance(out.get("source"), dict):
         out["source"] = _rebase_source(out["source"], fragment_dir, base_dir)
     if isinstance(out.get("content"), dict):
@@ -217,6 +294,65 @@ def resolve_inheritance(data: dict, config_path: Path) -> tuple[dict, list[Path]
         merged = deep_merge(merged, load_fragment(base_dir / ref, root_stack))
     own = {key: value for key, value in data.items() if key not in INHERIT_KEYS}
     return deep_merge(merged, own), used
+
+
+def _clean_sidecar(content: dict) -> dict:
+    return {key: value for key, value in content.items() if key not in ("formatVersion", "version", "id", "$schema")}
+
+
+def _read_sidecar(path: Path, stack: tuple[Path, ...]) -> tuple[dict, Path]:
+    resolved = path.resolve()
+    if resolved in stack:
+        chain = " -> ".join(str(item) for item in (*stack, resolved))
+        raise ConfigError(f"config sidecar cycle: {chain}")
+    try:
+        raw = json.loads(resolved.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ConfigError(f"config sidecar not found: {resolved}") from None
+    except (OSError, ValueError) as error:
+        raise ConfigError(f"config sidecar is not valid JSON: {resolved}: {error}") from None
+    if not isinstance(raw, dict):
+        raise ConfigError(f"config sidecar must hold a JSON object: {resolved}")
+    content, _ = resolve_inheritance(raw, resolved)
+    content = _clean_sidecar(normalize_layer(content))
+    return content, resolved
+
+
+def resolve_sidecar(key: str, value, base_dir: Path, stack: tuple[Path, ...] = ()) -> dict:
+    if value is None:
+        return {}
+    if isinstance(value, str):
+        content, path = _read_sidecar(base_dir / value, stack)
+        return _rebase_sidecar_ref(content, key, path.parent, base_dir)
+    if not isinstance(value, dict):
+        raise ConfigError(f"{key} must be a file path or object")
+    file_value = value.get("file")
+    inline = {item: data for item, data in value.items() if item != "file"}
+    base: dict = {}
+    if isinstance(file_value, str):
+        content, path = _read_sidecar(base_dir / file_value, stack)
+        base = _rebase_sidecar_ref(content, key, path.parent, base_dir)
+    inline = _rebase_sidecar_ref(inline, key, base_dir, base_dir)
+    return deep_merge(base, inline)
+
+
+def resolve_sidecars(data: dict, base_dir: Path) -> dict:
+    has_cover = data.get("cover") is not None
+    has_wrap = data.get("wrap") is not None
+    has_store = data.get("store") is not None
+    if not (has_cover or has_wrap or has_store):
+        return data
+    result = copy.deepcopy(data)
+    if has_cover or has_wrap:
+        cover = resolve_sidecar("cover", data.get("cover"), base_dir)
+        wrap = resolve_sidecar("wrap", data.get("wrap"), base_dir)
+        result["cover"] = deep_merge(cover, wrap)
+        result.pop("wrap", None)
+    if has_store:
+        store = resolve_sidecar("store", data.get("store"), base_dir)
+        result.pop("store", None)
+        result = deep_merge(result, store)
+    return result
 
 
 def normalize_layer(data: dict) -> dict:

@@ -94,11 +94,12 @@ def write(
     config: dict,
     size: tuple[int, int] | None = None,
     lossless: bool = False,
+    page_size: tuple[float, float] | None = None,
 ) -> list[Path]:
     dpi = config["book"]["dpi"]
     if size and image.size != size:
         image = image.resize(size, Image.LANCZOS)
-    pdf = render.save_pdf(image, target_dir / f"{name}.pdf", dpi, lossless=lossless)
+    pdf = render.save_pdf(image, target_dir / f"{name}.pdf", dpi, lossless=lossless, page_size=page_size)
     outputs = [pdf]
     if lossless:
         png = render.save_png(image, target_dir / f"{name}.png", dpi)

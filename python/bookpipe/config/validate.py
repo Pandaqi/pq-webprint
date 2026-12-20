@@ -159,11 +159,15 @@ def _semantic_errors(loaded: LoadedConfig) -> list[str]:
     if any(edition in ("paperback", "hardcover") for edition in editions):
         from ..cover.spec import print_supported
 
+        design_cover = bool(cover.get("targets")) or any(
+            isinstance(panel, dict) and any(panel.get(key) for key in ("layers", "elements", "html", "htmlFile", "html_file"))
+            for panel in (cover, cover.get("front"), cover.get("back"), cover.get("spine"))
+        )
         trim = data.get("pdf", {}).get("trim", "5.5x8.5in")
-        if not print_supported(trim):
+        if not design_cover and not print_supported(trim):
             errors.append(
                 f"pdf.trim: '{trim}' has no verified print cover measurements; "
-                "use 5.5x8.5in or disable the wraparound editions"
+                "use 5.5x8.5in, add cover design layers or targets, or disable the wraparound editions"
             )
 
     for language, entry in (data.get("languages") or {}).items():

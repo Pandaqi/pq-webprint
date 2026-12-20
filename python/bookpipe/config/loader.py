@@ -10,7 +10,7 @@ from typing import Any
 
 from ..errors import ConfigError
 from .defaults import DEFAULTS, DEFAULT_PROJECT, deep_merge
-from .normalize import normalize_layer, normalize_resolved, resolve_inheritance, slugify
+from .normalize import normalize_layer, normalize_resolved, resolve_inheritance, resolve_sidecars, slugify
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 
@@ -147,6 +147,7 @@ def load_config(path: Path | str, overrides: dict | None = None) -> LoadedConfig
     raw_public = read_json(config_path, "config file")
     public, fragment_files = resolve_inheritance(raw_public, config_path)
     public = normalize_layer(public)
+    public = resolve_sidecars(public, config_path.resolve().parent)
     if public.get("formatVersion") != 1:
         raise ConfigError(f"{config_path}: formatVersion must be 1")
     metadata_raw = public.get("metadata") if isinstance(public.get("metadata"), dict) else {}

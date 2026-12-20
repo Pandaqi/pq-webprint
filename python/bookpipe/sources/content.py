@@ -17,6 +17,96 @@ from ..config.normalize import CONTENT_KEYS, slugify
 from ..errors import ConfigError
 from .base import BookModel, Chapter, Part
 
+def split_frontmatter(text: str) -> tuple[dict[str, str], str]:
+    """Read a simple key/value YAML frontmatter block from a chapter file."""
+    text = text.lstrip("\ufeff")
+    if not text.startswith("---"):
+        return {}, text
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            params: dict[str, str] = {}
+            for line in lines[1:index]:
+                if not line or line[0].isspace() or ":" not in line:
+                    continue
+                key, value = line.split(":", 1)
+                key, value = key.strip(), value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                    value = value[1:-1]
+                if key:
+                    params[key] = value
+            return params, "\n".join(lines[index + 1:])
+    return {}, text
+
+
+MD_IMAGE = re.compile(r"(!\[[^\]]*\]\()([^)\s]+)(\))")
+HTML_IMAGE = re.compile(r"(<img\b[^>]*?\bsrc=[\"'])([^\"']+)([\"'])", re.I)
+
+
+def _localize_images(body: str, loaded, base_dir: Path | None) -> tuple[str, list[Path]]:
+    if base_dir is None:
+        return body, []
+    found: list[Path] = []
+
+    def resolve_ref(ref: str) -> Path | None:
+        clean = ref.strip()
+        if clean.startswith(("http://", "https://", "data:", "#", "file://")):
+            return None
+        if clean.startswith("<") and clean.endswith(">"):
+            clean = clean[1:-1]
+        if not clean:
+            return None
+        candidate = Path(clean)
+        if not candidate.is_absolute():
+            candidate = (base_dir / clean).resolve()
+            if not candidate.is_file():
+                try:
+                    candidate = loaded.resolve(clean)
+                except Exception:
+                    return None
+        return candidate if candidate.is_file() else None
+
+    def md_replace(match):
+        path = resolve_ref(match.group(2))
+        if path is None:
+            return match.group(0)
+        found.append(path)
+        return f"{match.group(1)}<{path.as_posix()}>{match.group(3)}"
+
+    def html_replace(match):
+        path = resolve_ref(match.group(2))
+        if path is None:
+            return match.group(0)
+        found.append(path)
+        return f"{match.group(1)}{path.resolve().as_uri()}{match.group(3)}"
+
+    body = MD_IMAGE.sub(md_replace, body)
+    body = HTML_IMAGE.sub(html_replace, body)
+    return body, found
+
+
+def chapter_meta_html(rules, params: dict[str, str]) -> str:
+    parts: list[str] = []
+    for rule in rules or []:
+        if not isinstance(rule, dict):
+            continue
+        param = str(rule.get("param") or "")
+        value = str(params.get(param) or "").strip()
+        if not param or not value:
+            continue
+        template = str(rule.get("template") or "%key%")
+        css_class = str(rule.get("class") or "chapter-metadata")
+        include = rule.get("include") or []
+        if "image" in include and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")):
+            content = f"<img src='{html.escape(value, quote=True)}'>"
+        else:
+            content = html.escape(template.replace("%key%", value), quote=False)
+        parts.append(f'<p class="{html.escape(css_class, quote=True)}">{content}</p>')
+    return "\n\n".join(parts)
+
+
 HEADING_MD = re.compile(r"^#{1,2}\s+(.+?)\s*#*\s*$", re.M)
 HEADING_HTML = re.compile(r"<h[1-2][^>]*>(.*?)</h[1-2]>", re.S | re.I)
 TAG = re.compile(r"<[^>]+>")
@@ -139,14 +229,24 @@ class ContentAdapter:
         else:
             text = str(entry.get("text") or "")
         fmt = _format_of(entry, path)
-        body = _text_body(text) if fmt == "text" else text
-        title = str(entry.get("title") or "").strip()
+        params: dict[str, str] = {}
+        if fmt == "markdown":
+            params, text = split_frontmatter(text)
+            body = text.strip()
+        elif fmt == "text":
+            body = _text_body(text)
+        else:
+            body = text.strip()
+        images: list[Path] = []
+        if fmt in ("markdown", "html") and path is not None:
+            body, images = _localize_images(body, self.loaded, path.parent)
+        title = str(entry.get("title") or params.get("title") or "").strip()
         if not title:
-            title = _first_heading(text, fmt) or str(entry.get("id") or "").strip()
+            title = _first_heading(body, fmt) or str(entry.get("id") or "").strip()
         if not title:
             title = f"{part_title} {index + 1}".strip() if part_title else f"Chapter {index + 1}"
-        sources = [path] if path is not None else []
-        return {"title": title, "body": body.strip(), "id": entry.get("id"), "part": entry.get("part")}, sources
+        sources = ([path] if path is not None else []) + images
+        return {"title": title, "body": body.strip(), "id": entry.get("id"), "part": entry.get("part"), "params": params}, sources
 
     def _locale_meta(self, loaded, lang: str) -> dict:
         locale_block = _locale_block(loaded, lang)
@@ -168,12 +268,16 @@ class ContentAdapter:
 
         source_paths: list[Path] = []
         groups: list[tuple[str, list[dict]]] = []
+        meta_rules = content.get("chapterMeta") or []
         for index, raw in enumerate(items):
             raw_part = raw.get("part") if isinstance(raw, dict) else None
             part_key = str(raw_part) if raw_part else ""
             if not groups or groups[-1][0] != part_key:
                 groups.append((part_key, []))
             entry, sources = self._read_entry(raw, index, part_key)
+            meta_html = chapter_meta_html(meta_rules, entry.get("params") or {})
+            if meta_html:
+                entry["body"] = meta_html + "\n\n" + entry["body"]
             source_paths.extend(sources)
             groups[-1][1].append(entry)
 
@@ -185,7 +289,7 @@ class ContentAdapter:
                 part.extra["unnamed_part"] = True
             for number, entry in enumerate(entries, start=1):
                 part.chapters.append(
-                    Chapter(number=number, title=entry["title"], body=entry["body"])
+                    Chapter(number=number, title=entry["title"], body=entry["body"], params=entry.get("params") or {})
                 )
             parts.append(part)
 

@@ -4,6 +4,7 @@ import type { PdfEncryptionOptions } from "../../pdf/features/security";
 import type { ReflowableEpubOptions } from "../../epub/reflowable";
 import type { FixedLayoutEpubOptions } from "../../epub/fixed";
 import type { ReaderColors, ReaderMode, ReaderOptions, ReaderProgressMode, ReaderTheme } from "../../reader/types";
+import type { CoverConfig } from "./cover/types";
 
 export type DeepPartial<T> = {
     [K in keyof T]?: T[K] extends Array<infer U> ? U[] : T[K] extends object ? DeepPartial<T[K]> : T[K];
@@ -40,11 +41,20 @@ export interface PrintConfigChapter
     part?: string;
 }
 
+export interface PrintConfigChapterMeta
+{
+    param: string;
+    template: string;
+    class?: string;
+    include?: string[];
+}
+
 export interface PrintConfigContent
 {
     chapters?: PrintConfigChapter[];
     frontMatter?: PrintConfigChapter[];
     backMatter?: PrintConfigChapter[];
+    chapterMeta?: PrintConfigChapterMeta[];
 }
 
 export interface PrintConfigSourcePart
@@ -243,6 +253,7 @@ export interface ResolvedChapter
     index: number;
     part: PrintConfigPart;
     source?: string;
+    params?: Record<string, string>;
 }
 
 export interface BookHooks
@@ -277,7 +288,9 @@ export interface PrintConfig
     pdf?: PrintConfigPdf;
     epub?: PrintConfigEpub;
     reader?: PrintConfigReader;
-    cover?: Record<string, object | string | string[]>;
+    cover?: CoverConfig | string;
+    wrap?: CoverConfig | string;
+    store?: CoverConfig | string;
     injections?: PrintConfigInjection[];
     publish?: Record<string, object>;
     hooks?: PrintConfigHookRef;
@@ -326,6 +339,23 @@ export interface BookReaderOutput
     coverImage?: Uint8Array;
 }
 
+export interface CoverPreviewItem
+{
+    name: string;
+    svg: string;
+    width: number;
+    height: number;
+    warnings?: string[];
+}
+
+export interface CoverPreview
+{
+    kind: "front" | "wrap";
+    items: CoverPreviewItem[];
+    pages?: number;
+    warnings?: string[];
+}
+
 export interface BookBuildResult
 {
     config: ResolvedPrintConfig;
@@ -333,6 +363,7 @@ export interface BookBuildResult
     metadata: PrintConfigMetadata & { title: string };
     chapters: ResolvedChapter[];
     coverImage?: Uint8Array;
+    coverPreview?: CoverPreview;
     pdf?: Uint8Array;
     epub?: Uint8Array;
     reader?: BookReaderOutput;

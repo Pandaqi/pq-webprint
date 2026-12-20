@@ -85,11 +85,13 @@ class MarkdownAdapter:
             path = (root / file_value).resolve()
             title_fallback = item.get("title") or f"Chapter {number}"
             read_title, body = self._read_file(path, title_fallback)
+            meta, _body = split_frontmatter(path.read_text(encoding="utf-8"))
             chapters.append(Chapter(
                 number=int(item.get("number") or number),
                 title=item.get("title") or read_title,
                 body=body,
                 source=path,
+                params=meta,
             ))
             sources.append(path)
         if not chapters:

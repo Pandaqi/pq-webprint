@@ -1,4 +1,5 @@
 import type { BookBuildResult } from "../config/core/types";
+import { svgToDataUrl } from "../config/core/cover/render";
 import { mountReader, type ReaderInstance } from "../reader";
 import type { EditorFormat } from "./types";
 
@@ -100,11 +101,38 @@ export const createPreviewController = (): PreviewController =>
         reader = mountReader({ ...output.options, target: host, source: output.source });
     };
 
+    const showCover = (result: BookBuildResult): void =>
+    {
+        const preview = result.coverPreview;
+        if(!preview || preview.items.length === 0)
+        {
+            showOverlay("Cover output was not built. Add a cover block or cover sidecar to the config.", "error");
+            return;
+        }
+        const list = document.createElement("div");
+        list.className = "preview-cover-list";
+        for(const item of preview.items)
+        {
+            const figure = document.createElement("figure");
+            figure.className = "preview-cover-item";
+            const image = document.createElement("img");
+            image.src = svgToDataUrl(item.svg);
+            image.alt = item.name;
+            const caption = document.createElement("figcaption");
+            const warnings = item.warnings && item.warnings.length > 0 ? ` \u00b7 ${item.warnings.join("; ")}` : "";
+            caption.textContent = `${item.name} \u00b7 ${item.width} \u00d7 ${item.height}${warnings}`;
+            figure.append(image, caption);
+            list.append(figure);
+        }
+        content.append(list);
+    };
+
     const show = (format: EditorFormat, result: BookBuildResult): void =>
     {
         clear();
         if(format === "pdf") { showPdf(result); return; }
         if(format === "epub") { showEpub(result); return; }
+        if(format === "cover" || format === "wrap") { showCover(result); return; }
         showReader(result);
     };
 

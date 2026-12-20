@@ -69,6 +69,9 @@ def entry_for_platform(loaded, lang: str, platform: str, listing: dict, entry: d
     """A copy of the listing entry with this platform's prices."""
     result = copy.deepcopy(entry)
     result["prices"] = platform_prices(loaded, lang, platform, entry.get("prices") or {})
+    per_platform = (entry.get("keywords_by_platform") or {}).get(platform)
+    if isinstance(per_platform, list) and per_platform:
+        result["keywords"] = list(per_platform)
     return result
 
 

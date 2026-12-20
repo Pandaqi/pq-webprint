@@ -27,7 +27,9 @@ config can build in both pipelines (see "Shared format with pq-webprint").
 | `languages` | object | One entry per language code (`en`, `nl`, any code). At least one. |
 | `pdf` | object | PDF layout. |
 | `epub` | object | EPUB layout. |
-| `cover` | object | Cover and wraparound settings. |
+| `cover` | object or string | Cover and wraparound settings, or a path to a `.coverconfig` sidecar. |
+| `wrap` | object or string | Wraparound layout settings, or a path to a `.wrapconfig` sidecar. |
+| `store` | object or string | Store listing defaults, or a path to a `.storeconfig` sidecar. |
 | `injections` | array | Snippet list. |
 | `hooks` | object | Python hook module. A string, list or `{ "module": "hooks.py" }` is accepted; Python picks the first non-`.js` reference. |
 | `publish` | object | Platform editions and KDP create policy. |
@@ -81,8 +83,11 @@ JSON Schema allows extra source keys (`additionalProperties: true`).
 The built-in `content` adapter reads `content` directly and is selected
 automatically when chapters exist. When `content` is empty, `source.parts` or
 `source.chapters` (strings or chapter objects) fill it, with `source.root`
-prepended. Fixed-layout EPUB and the web reader are TypeScript-only; cover
-and wraparound rendering, store listings and fill are Python-only.
+prepended. Fixed-layout EPUB and the web reader are TypeScript-only; store listings and
+fill are Python-only. Covers and wraparounds build in both `bookpipe` and
+`@pandaqi/pq-webprint` from the same design config. `cover`, `wrap` and `store`
+sidecars merge like inline objects; relative asset paths in a sidecar resolve
+from that sidecar.
 
 ### Languages
 
@@ -148,10 +153,15 @@ currencies come from `stores.locales` in the project file or
 | `paper` | theme default | `white`, `cream`, `groundwood`. |
 | `pages` | manifest page count | Page count override for wraps. |
 | `lossless` | `false` | Also keep PNG/PDF source covers. |
-| `front`, `back`, `spine` | theme | Theme overrides. |
+| `front`, `back`, `spine` | theme | Theme overrides, or design panels with `background`, `layers` and optional `html`. |
+| `dpi`, `trim`, `pages`, `image`, `blurb`, `lossless` | - | Front/wrap render settings. `pages` sets wrap page count; `trim` overrides `pdf.trim`. |
+| `assets`, `fonts`, `vars` | - | Named images, font files and template variables for the design. |
+| `targets` | built-in tables | Per-platform and per-edition overrides: `spinePerPage`, `spineExtra`, `bleedX`, `bleedY`, `minPages`, `maxPages`, `defaultPaper` and `papers`. |
+| `content.chapterMeta` | - | Rules `{ "param", "template" }` that render Markdown frontmatter values as chapter metadata; frontmatter is removed from output and kept in `Chapter.params`. |
 
-Print covers need a trim with checked measurements; unsupported trims stop
-with an error.
+A design cover (`front`/`back`/`spine` panels, layers or `targets`) builds at
+any listed `pdf.trim` and uses the target table for measurements. Plain theme
+covers still need a trim with checked measurements; `5.5x8.5in` is supported.
 
 ### Injections
 
@@ -222,6 +232,7 @@ Under `languages.<lang>.store`:
 | `title`, `subtitle`, `author`, `cycle` | Store title data. |
 | `description` | HTML string, or `{ "file": "...", "format": "html\|text\|markdown" }`. |
 | `keywords` | Keyword list. |
+| `keywordsByPlatform` | Per-platform keyword overrides (`kdp`, `d2d`). |
 | `categories` | Category names, matched against configured category paths. |
 | `series` | `{ "title", "number" }`. |
 | `readingAge` | `{ "min", "max" }`. |

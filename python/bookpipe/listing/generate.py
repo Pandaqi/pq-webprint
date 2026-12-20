@@ -217,6 +217,7 @@ def build_listing(
         cycle = store.get("cycle") or model.cycle or model.extra.get("cycle_title", "")
         description = resolve_text(loaded, lang, store.get("description"))
         keywords = list(store.get("keywords") or [])
+        keywords_by_platform = store.get("keywordsByPlatform") or {}
         categories = list(store.get("categories") or [])
         isbn = store.get("isbn") or {"paperback": "", "hardcover": ""}
         entry = {
@@ -226,6 +227,7 @@ def build_listing(
             "author": store.get("author") or model.author or data.get("author", ""),
             "description": description,
             "keywords": keywords,
+            "keywords_by_platform": {str(key): list(value) for key, value in keywords_by_platform.items() if isinstance(value, list)},
             "categories": categories,
             "language": lang,
             "series": {"title": series_title, "number": int(series_number or 0)},

@@ -63,6 +63,13 @@
 - Optional `@pandaqi/pq-webprint/editor`: shadow-DOM UI with file upload/drop, active config selector, schema form, raw JSON, browser hooks, live PDF/EPUB/Reader previews, format-specific setting visibility and PDF/EPUB download; excluded from the main entry and main global bundle.
 - Separate IIFE bundles: `pq-webprint.global.js` (without editor) and `pq-webprint.editor.global.js` (with editor, exposes `PQ_WEBPRINT` and `PQ_WEBPRINT_EDITOR`).
 
+### Covers and wraparounds
+
+- One declarative cover design works in TypeScript, its CLI, the browser editor and Python `bookpipe`: `front`, `back` and `spine` panels with layers, template tokens, fonts, assets, raw HTML escapes and per-platform `targets` for spine and bleed measurements.
+- Optional `.coverconfig`, `.wrapconfig` and `.storeconfig` sidecars load beside a normal `.printconfig`, with relative asset paths resolved from the sidecar.
+- TS CLI `pq-webprint cover <config>` and editor Cover/Wrap tabs export fronts and KDP/D2D paperback and hardcover wraps.
+- Chapter Markdown frontmatter is stripped from output, exposed as `params`, and can render metadata lines through `content.chapterMeta`.
+
 ### Markup helpers
 
 - `@pandaqi/pq-webprint/markup` exports `sanitizeHtml`, `sanitizeUrl`, `escapeHtmlText`, `escapeHtmlAttribute`, `textToHtml`, `markdownToHtml`, `detectContentFormat` and `toSafeHtml`.
