@@ -2,7 +2,7 @@
 
 ## Direction
 
-- Keep one package with two independent lanes (`/paginate` and `/pdf`), a small shared core, and small reader/EPUB helpers on top.
+- Keep one package with two independent lanes (`/paginate` and `/pdf`), a small shared core, and small reader/EPUB helpers plus the optional book config and editor on top.
 - Keep `/pdf` free of DOM dependencies; pagination, reader and EPUB stay on the DOM/packaging side.
 - Reuse shared primitives rather than the other lane; `src/markup` holds the DOM-free sanitizer and text converters shared by reader and EPUB.
 - No runtime dependencies. Keep sibling usage (`pq-rulebook`, `pq-game-material`) on simple `printPaged` / `CanvasPdfBuilder` calls.
@@ -28,7 +28,7 @@
 
 - Page selectors: `:first`, `:left`, `:right`, `:blank` and `:nth()` with numbers, `odd`/`even`, `An+B` and negative formulas.
 - Print page geometry: `bleed` and `marks` (`crop`, `cross`) parsed and rendered as bleed area plus crop/cross mark elements; print geometry CSS includes bleed.
-- Content: `target-counter()` resolved after pagination via an id-to-page lookup, `leader()`, custom `counter()` values through `ContentEnv.counters`.
+- Content: `target-counter()` resolved after pagination via an id-to-page lookup, width-aware `leader()` fill in margin boxes, custom `counter()` values through `ContentEnv.counters`.
 - CSS loading: recursive `@import` inlining with data URLs, media wrappers, cycle protection and the style cache.
 - Footnotes: `float: footnote` extraction, numbered call markers, per-page `.webprint-footnote-area`, queued/split notes across pages, `@page { @footnote { ... } }`.
 - Layout: multi-column flow with column splitting, flex row deferral, grid row chunking across pages.
@@ -37,8 +37,9 @@
 ### Reader
 
 - `@pandaqi/pq-webprint/reader` exports `mountReader` and `defineReaderElement`.
-- Sources: plain text, Markdown, HTML strings, elements and URLs, plus `{ text }`, `{ markdown }`, `{ html }` objects with optional title/author.
+- Sources: plain text, Markdown, HTML strings, elements and URLs, EPUB bytes/Blob/URLs and PDF bytes/Blob/URLs, plus `{ text }`, `{ markdown }`, `{ html }`, `{ epub }`, `{ pdf }` objects with optional title/author; `kind` reports `text`, `epub` or `pdf`.
 - Shadow DOM UI with themes (`auto`, `light`, `dark`, `sepia`), font size, controls, progress modes, cover, read-time estimate, section TOC, prev/next buttons and keyboard navigation.
+- Paged mode (`mode: "paged"`) with fixed-height columns, page-by-page `next()`/`previous()`/key navigation and `page/total` readout; EPUB preview embeds PDFs in an embedded panel with an open link.
 - `goTo`, `next`, `previous`, `getProgress`, `setTheme`, `setSource`, `getSections`, `destroy`, plus `onProgress`/`onSection` callbacks.
 - Optional `localStorage` persistence for theme and active section, degrading safely when storage is blocked.
 - `<pq-reader>` custom element with attributes for source, format, title, author, cover, theme, font-size, controls, progress, persist-key and height.
@@ -49,7 +50,16 @@
 - Deterministic ZIP archives with uncompressed `mimetype` first, `META-INF/container.xml`, `EPUB/package.opf`, `EPUB/nav.xhtml`, `EPUB/toc.ncx`, CSS, cover and XHTML chapters/pages.
 - Reflowable chapters accept HTML, Markdown, text or auto content; sanitized; heading anchors with ids become nested nav entries.
 - Fixed layout accepts PNG/JPEG page images or HTML/Markdown/text pages, viewport metadata, `rendition:layout pre-paginated`, spread hints and page spread properties.
+- `buildPagedEpub(source, options)` converts `PagedDocument` pages directly into fixed-layout EPUB pages with cloned margin boxes and styles;
 - Tests unzip archives and parse XHTML independently (including DOMParser in Chrome).
+
+### Book config and editor
+
+- `.printconfig`/`.webprintconfig` JSON format: metadata, chapters (files or inline), shared style/features, per-format `outputs`, `strings`, `locales`, `include`/`extends` inheritance with deep merge, locale chapter overlays, template interpolation and cycle errors.
+- JS hook modules (`beforeBuild`, `transformChapter`, `afterPdfPage`, `beforeEpub`) loaded in the browser or dynamically in Node; Node entry `@pandaqi/pq-webprint/config/node` loads configs, chapters, CSS, images and hooks from disk.
+- `buildBook` exports PDF, EPUB and reader output from one config; `outputs` selects formats. Token-based PDF flow renderer supports covers, TOC with leaders/links, outlines, header/footer, images and inline formatting.
+- Optional `@pandaqi/pq-webprint/editor`: shadow-DOM UI with file upload/drop, active config selector, schema form, raw JSON, browser hooks, live PDF/EPUB/Reader previews, format-specific setting visibility and PDF/EPUB download; excluded from the main entry and main global bundle.
+- Separate IIFE bundles: `pq-webprint.global.js` (without editor) and `pq-webprint.editor.global.js` (with editor, exposes `PQ_WEBPRINT` and `PQ_WEBPRINT_EDITOR`).
 
 ### Markup helpers
 
@@ -60,6 +70,4 @@
 
 - Optional PDF subsetting for smaller embedded TrueType fonts.
 - AES encryption in addition to RC4 for newer PDF security expectations.
-- Converting a `PagedDocument` directly into fixed-layout EPUB pages with cloned margin boxes and styles.
-- `reader` paged mode with true page-by-page scrolling and an IntersectionObserver-driven active section tracker.
-- Richer `leader()` width-aware filling inside margin boxes.
+- Optional PDF outline/bookmark editing from the editor and multi-locale preview switching in the UI.

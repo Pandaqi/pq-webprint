@@ -8,15 +8,15 @@
 
 | Build | Bytes | KB |
 | --- | ---: | ---: |
-| pq-webprint paginate lane (minified ESM) | 59575 | 58.2 |
+| pq-webprint paginate lane (minified ESM) | 61173 | 59.7 |
 | Paged.js 0.4.3 polyfill | 921702 | 900.1 |
 | pq-webprint PDF lane (minified ESM) | 64655 | 63.1 |
-| pq-webprint reader (minified ESM) | 24228 | 23.7 |
-| pq-webprint EPUB (minified ESM) | 22182 | 21.7 |
+| pq-webprint reader (minified ESM) | 39073 | 38.2 |
+| pq-webprint EPUB (minified ESM) | 23818 | 23.3 |
 | pq-webprint markup (minified ESM) | 9297 | 9.1 |
 | jsPDF 4.2.1 UMD min | 420165 | 410.3 |
 | jsPDF 4.2.1 ESM min | 343605 | 335.6 |
-| pq-webprint global bundle (all modules) | 161516 | 157.7 |
+| pq-webprint global bundle (all modules) | 214923 | 209.9 |
 
 ## Pagination
 
@@ -26,10 +26,10 @@
 
 | Engine | Pages | Median time (ms) | Runs (ms) |
 | --- | ---: | ---: | --- |
-| Paged.js 0.4.3 | 7 | 135.9 | 130.4, 135.9, 138.0, 128.4, 141.7 |
-| pq-webprint paginate | 7 | 58.3 | 58.3, 53.3, 51.8, 61.5, 58.7 |
+| Paged.js 0.4.3 | 7 | 130.5 | 128.0, 148.9, 130.5, 134.4, 118.9 |
+| pq-webprint paginate | 7 | 46.3 | 46.3, 47.0, 46.0, 46.1, 47.4 |
 
-- pq-webprint was 2.33x faster than Paged.js on this fixture.
+- pq-webprint was 2.82x faster than Paged.js on this fixture.
 
 ## Canvas to PDF
 
@@ -39,8 +39,8 @@
 
 | Builder | Pages | Output KB | Median time (ms) | Runs (ms) |
 | --- | ---: | ---: | ---: | --- |
-| jsPDF 4.2.1 | 8 | 1560.5 | 274.1 | 280.9, 266.7, 274.1, 272.6, 281.1 |
-| pq-webprint CanvasPdfBuilder | 8 | 746.0 | 189.2 | 190.3, 184.9, 199.0, 188.0, 189.2 |
+| jsPDF 4.2.1 | 8 | 1560.5 | 253.7 | 259.5, 252.3, 253.6, 253.7, 255.2 |
+| pq-webprint CanvasPdfBuilder | 8 | 746.0 | 171.7 | 192.6, 171.7, 193.9, 171.4, 170.9 |
 
-- pq-webprint was 1.45x faster than jsPDF on this fixture.
+- pq-webprint was 1.48x faster than jsPDF on this fixture.
 - Both outputs start with a valid PDF header; output size depends on image content and encoder quality mapping.

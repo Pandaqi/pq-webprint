@@ -2,12 +2,17 @@ import { defineConfig } from "vitepress";
 
 export default defineConfig({
     title: "PQ Webprint",
-    description: "Paginate HTML for print and write print-ready PDFs, in small tree-shakeable modules.",
+    description: "Paginate HTML, write PDFs, read books and export EPUB from one small config.",
     base: "/pq-webprint/",
     cleanUrls: true,
     themeConfig: {
         nav: [
             { text: "Guide", link: "/guide/pagination" },
+            { text: "Book config", link: "/guide/config" },
+            { text: "Editor", link: "/guide/editor" },
+            { text: "Reader", link: "/guide/reader" },
+            { text: "EPUB", link: "/guide/epub" },
+            { text: "PDF", link: "/guide/pdf" },
             { text: "Architecture", link: "/architecture" },
             { text: "Benchmarks", link: "/benchmarks" },
         ],
@@ -17,6 +22,10 @@ export default defineConfig({
                 items: [
                     { text: "Pagination", link: "/guide/pagination" },
                     { text: "PDF writing", link: "/guide/pdf" },
+                    { text: "Reader", link: "/guide/reader" },
+                    { text: "EPUB", link: "/guide/epub" },
+                    { text: "Book config", link: "/guide/config" },
+                    { text: "Editor", link: "/guide/editor" },
                     { text: "Architecture", link: "/architecture" },
                     { text: "Benchmarks", link: "/benchmarks" },
                 ],

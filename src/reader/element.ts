@@ -1,18 +1,7 @@
-import { mountReader, parseProgressMode, parseTheme } from "./reader";
-import type { ReaderFormat, ReaderInstance, ReaderOptions, ReaderSource, ReaderTheme } from "./types";
-
-const parseFormat = (value: string | null): ReaderFormat =>
-{
-    if(value === "text" || value === "markdown" || value === "html") { return value; }
-    return "auto";
-};
-
-const parseFontSize = (value: string | null): number | undefined =>
-{
-    if(!value) { return undefined; }
-    const parsed = parseFloat(value);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-};
+import { mountReader } from "./reader";
+import { parseFontSize, parseFormat, parseMode } from "./element-format";
+import { parseProgressMode, parseTheme } from "./reader-source";
+import type { ReaderInstance, ReaderOptions, ReaderSource, ReaderTheme } from "./types";
 
 export const defineReaderElement = (tagName = "pq-reader"): boolean =>
 {
@@ -24,7 +13,7 @@ export const defineReaderElement = (tagName = "pq-reader"): boolean =>
         connectedCallback(): void
         {
             if(this.instance) { return; }
-            const sourceAttr = this.getAttribute("source");
+            const sourceAttr = this.getAttribute("source") ?? this.getAttribute("src");
             const source: ReaderSource = sourceAttr && sourceAttr.length > 0 ? sourceAttr : { text: this.textContent ?? "" };
             const options: ReaderOptions = {
                 target: this,
@@ -37,6 +26,7 @@ export const defineReaderElement = (tagName = "pq-reader"): boolean =>
                 fontSize: parseFontSize(this.getAttribute("font-size")),
                 controls: this.getAttribute("controls") !== "false",
                 progress: parseProgressMode(this.getAttribute("progress")),
+                mode: parseMode(this.getAttribute("mode")),
                 persistKey: this.getAttribute("persist-key") ?? undefined,
                 height: this.getAttribute("height") ?? undefined,
             };

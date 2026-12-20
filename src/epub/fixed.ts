@@ -35,6 +35,8 @@ export interface FixedLayoutEpubOptions
     css?: string;
     metadata?: Record<string, string>;
     spread?: "auto" | "none" | "landscape" | "portrait" | "both";
+    coverImage?: Uint8Array | FixedEpubImage;
+    includeToc?: boolean;
 }
 
 const imageBytes = (image: Uint8Array | FixedEpubImage): Uint8Array =>
@@ -60,7 +62,7 @@ const spreadProperty = (page: FixedEpubPage, index: number, bookSpread: string |
 
 const fixedCss = (width: number, height: number, custom: string | undefined): string =>
 {
-    const base = `html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; overflow: hidden; }\n.webprint-fixed-page { width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; }\n.webprint-fixed-page img { display: block; width: 100%; height: 100%; object-fit: contain; }\n`;
+    const base = `html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; overflow: hidden; }\n.webprint-fixed-page { width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; }\n.webprint-fixed-page img, .cover img { display: block; width: 100%; height: 100%; object-fit: contain; }\n.cover { width: 100%; height: 100%; overflow: hidden; }\n`;
     return custom ? `${base}${custom}\n` : base;
 };
 
@@ -85,6 +87,29 @@ export const buildFixedLayoutEpub = async (options: FixedLayoutEpubOptions): Pro
         { name: "META-INF/container.xml", data: containerXml() },
         { name: "EPUB/style.css", data: fixedCss(options.pageWidth, options.pageHeight, options.css) },
     ];
+    const coverId = options.coverImage ? "cover-image" : undefined;
+    let coverNav: NavEntry | undefined = undefined;
+    if(options.coverImage)
+    {
+        const data = imageBytes(options.coverImage);
+        const media = detectImageMedia(data);
+        files.push({ name: `EPUB/images/cover.${media.ext}`, data });
+        files.push({
+            name: "EPUB/cover.xhtml",
+            data: xhtmlPage({
+                title: options.title,
+                language,
+                cssHref: "style.css",
+                viewport: { width: options.pageWidth, height: options.pageHeight },
+                body: `<div class="cover"><img src="images/cover.${media.ext}" alt="${escapeXml(options.title)}"/></div>`,
+            }),
+        });
+        manifest.push({ id: "cover-image", href: `images/cover.${media.ext}`, mediaType: media.mediaType, properties: "cover-image" });
+        manifest.push({ id: "cover-page", href: "cover.xhtml", mediaType: "application/xhtml+xml" });
+        spine.push({ idref: "cover-page", properties: "page-spread-right" });
+        coverNav = { href: "cover.xhtml", label: "Cover" };
+    }
+    if(coverNav && options.includeToc !== false) { navEntries.push(coverNav); }
 
     options.pages.forEach((page, index) =>
     {
@@ -118,7 +143,7 @@ export const buildFixedLayoutEpub = async (options: FixedLayoutEpubOptions): Pro
         });
         const properties = spreadProperty(page, index, options.spread);
         spine.push({ idref: `page-${number}`, properties });
-        navEntries.push({ href: `page-${number}.xhtml`, label: title });
+        if(options.includeToc !== false) { navEntries.push({ href: `page-${number}.xhtml`, label: title }); }
     });
 
     const opf = packageOpf({
@@ -131,6 +156,7 @@ export const buildFixedLayoutEpub = async (options: FixedLayoutEpubOptions): Pro
         layout: "pre-paginated",
         viewport: { width: options.pageWidth, height: options.pageHeight },
         spread: options.spread ?? "auto",
+        coverId,
         metadata: options.metadata,
     });
     files.push({ name: "EPUB/nav.xhtml", data: navXhtml(options.title, language, navEntries) });

@@ -15,7 +15,9 @@ Pick from three supported output formats.
 
 - **PDF**: images, vectors, text, fonts, forms, links, outlines and encryption.
 - **EPUB**: as a reflowable book or a fixed-layout picture book.
-- **READER**: a mountable, accessible reader to put on any web page. Make reading text, Markdown, HTML, or a URL feel as nice as using an expensive ereader.
+- **READER**: a mountable, accessible reader to put on any web page. Read text, Markdown, HTML, URLs, EPUBs or PDFs.
+
+Build a whole book from one `.printconfig`, or tweak it live in the optional browser editor.
 
 And enjoy the benefits of a clean coding architecture.
 
@@ -143,9 +145,60 @@ const reader = mountReader({
 });
 ```
 
-The reader renders in shadow DOM with a table of contents, keyboard navigation, themes, progress tracking and optional saved position. 
+The reader renders in shadow DOM with a table of contents, keyboard navigation, themes, progress tracking, optional saved position and paged mode. It also opens EPUB files (`source: { epub }` or raw bytes) and embeds PDFs (`source: { pdf }` or bytes) with automatic detection.
 
 The function `defineReaderElement()` gives you a `<pq-reader>` custom element.
+
+
+## Build a whole book from config
+
+One JSON file (`.printconfig` or `.webprintconfig`) can define metadata, chapters, style, enabled outputs, languages and hooks. Configs can `include` fragments or `extends` a series template.
+
+```json
+{
+    "extends": "series.printconfig",
+    "metadata": { "title": "The Moon Garden", "author": "Pandaqi" },
+    "content": { "chapters": [{ "file": "chapter-1.md" }, { "file": "chapter-2.md" }] },
+    "outputs": {
+        "pdf": { "page": { "preset": "a5", "margin": "18mm" } },
+        "epub": { "layout": "reflowable" },
+        "reader": { "theme": "sepia", "mode": "paged" }
+    }
+}
+```
+
+```ts
+import { buildBook } from "@pandaqi/pq-webprint/config";
+
+const result = await buildBook({
+    config: "https://example.com/books/moon.printconfig",
+    files: { "chapter-1.md": chapterOne, "chapter-2.md": chapterTwo, "cover.png": coverBytes },
+});
+// result.pdf, result.epub, result.reader
+```
+
+`buildBook` accepts a URL, a JSON string or a config object. For local files in Node, `@pandaqi/pq-webprint/config/node` exports `buildBookFromFiles` and `loadPrintConfigFromFiles`:
+
+```ts
+import { buildBookFromFiles } from "@pandaqi/pq-webprint/config/node";
+
+const result = await buildBookFromFiles("moon.printconfig", { baseDir: "books" });
+```
+
+Put locales in the same file under `locales` or use one config file per language, such as `moon.nl.printconfig`. Hooks stay in separate JS modules referenced by `hooks`.
+
+
+## Edit in the browser
+
+The optional `@pandaqi/pq-webprint/editor` module mounts a shadow-DOM UI: upload your chapters and config, change settings, edit raw JSON or hooks, and switch between live PDF, EPUB and Reader previews. Format-specific settings appear only on the matching tab. It is fully tree-shaken out unless you import `/editor`.
+
+```ts
+import { mountEditor } from "@pandaqi/pq-webprint/editor";
+
+mountEditor({ target: "#editor", format: "pdf" });
+```
+
+For script tags use `dist/pq-webprint.editor.global.js`, which exposes both `PQ_WEBPRINT` and `PQ_WEBPRINT_EDITOR`.
 
 
 ## Browser script
@@ -159,6 +212,8 @@ In case you don't want to import the library. Just include the `.js` script and 
 </script>
 ```
 
+The main `pq-webprint.global.js` bundle includes the config pipeline but not the editor. Use `pq-webprint.editor.global.js` when you want the editor too.
+
 ## Imports
 
 | Import | What it gives you |
@@ -170,6 +225,9 @@ In case you don't want to import the library. Just include the `.js` script and 
 | `@pandaqi/pq-webprint/reader` | `mountReader`, `defineReaderElement` |
 | `@pandaqi/pq-webprint/epub` | Reflowable and fixed-layout EPUB builders |
 | `@pandaqi/pq-webprint/markup` | HTML sanitizer and text/Markdown converters |
+| `@pandaqi/pq-webprint/config` | `.printconfig` loading, locales, hooks and whole-book exports |
+| `@pandaqi/pq-webprint/config/node` | Filesystem loaders and dynamic hook imports for Node |
+| `@pandaqi/pq-webprint/editor` | Optional browser editor UI with live PDF/EPUB/Reader previews |
 | `@pandaqi/pq-webprint/global` | Same full API without touching `globalThis` |
 
 ## Learn more

@@ -7,6 +7,8 @@ One zero-dependency package with small pieces you can import separately:
 - **Reader** — mounts text, Markdown, HTML or a URL in a clean reading widget.
 - **EPUB** — packs reflowable books or fixed-layout pages into EPUB 3 archives.
 - **Markup** — shared sanitizer and text/Markdown converters used by the reader and EPUB.
+- **Book config** — one `.printconfig` JSON builds PDF, EPUB and reader output for a whole book, with inheritance, locales and JS hooks.
+- **Editor** — optional shadow-DOM UI to upload files, tweak a config and preview PDF, EPUB and Reader live.
 - **Shared core** — units, paper sizes, bytes, ZIP/XML, compression and downloads.
 
 The lanes do not import each other. See [architecture](https://github.com/Pandaqi/pq-webprint/blob/main/docs/architecture.md) for the layer map.
@@ -157,7 +159,7 @@ h2 { string-set: chapter content(text); }
 
 - Page floats beyond footnotes and running elements beyond `string-set`/margin boxes are not covered.
 - Arbitrary CSS grid fragmentation inside a single cell is not attempted; rows move as whole tracks.
-- `leader()` inserts its fill token; it does not yet fill the remaining margin-box width dynamically.
+- `leader()` fills the remaining margin-box width by repeating its token in a flex row.
 
 ## CSS module
 
@@ -196,8 +198,10 @@ const reader = mountReader({
 | Option | Meaning |
 | --- | --- |
 | `target` | Element or selector that hosts the reader. |
-| `source` | String, existing Element, URL, or `{ text }`, `{ markdown }`, `{ html }` with optional title/author. |
+| `source` | String, existing Element, URL, bytes/Blob, or `{ text }`, `{ markdown }`, `{ html }`, `{ epub }`, `{ pdf }` with optional title/author. |
 | `format` | `"auto"`, `"text"`, `"markdown"` or `"html"`. |
+| `mode` | `"scroll"` (default) or `"paged"` columns turned page by page. |
+| `fontFamily`, `lineHeight`, `colors` | Typography overrides; colors are `{ text?, background?, accent?, muted? }`. |
 | `title`, `author`, `cover` | Header text and optional cover image URL. |
 | `theme` | `"auto"` (default), `"light"`, `"dark"` or `"sepia"`. |
 | `fontSize` | Base reading size in pixels. |
@@ -212,6 +216,8 @@ Sources:
 - Strings: `format: "auto"` detects Markdown or HTML; otherwise plain text becomes paragraphs with line breaks and indented code blocks.
 - Elements: the element's sanitized inner HTML is used and a title is taken from its first `h1`/`h2`.
 - URL strings: loaded with `fetch` and converted using the requested format (Markdown URLs infer Markdown).
+- EPUB: bytes, `ArrayBuffer`, `Blob`, `{ epub }` or `.epub` URLs are unpacked; chapters, cover, title and author feed the reader, and `reader.kind` becomes `"epub"`.
+- PDF: `Uint8Array`, `ArrayBuffer`, `Blob`, `{ pdf }` or `.pdf` URLs show an embedded PDF panel and link; `reader.kind` becomes `"pdf"`.
 - Active content is sanitized: scripts, event handlers, unsafe URLs and dangerous styles are removed.
 
 Behavior:
@@ -219,11 +225,12 @@ Behavior:
 - Shadow DOM isolates reader styles from the host page.
 - Headings (`h1`–`h3`) become sections with stable ids and TOC entries; if there are no headings the whole text is one "Start" section.
 - Prev/next buttons, footer actions, TOC links and keyboard keys (`ArrowLeft`/`PageUp`, `ArrowRight`/`PageDown`/space, `Home`, `End`) move between sections.
+- Paged mode lays content out in fixed columns; `next()`, `previous()` and keys turn pages, and the header shows `page/total`.
 - Progress bar, section counter and read-time estimate update as you read.
 - Persisted state restores the active section and theme when storage is available; blocked storage degrades silently.
 - Print styles hide controls and expand the content.
 
-Returns `{ root, host, shadow, destroy(), setSource(source, format?), goTo(target), next(), previous(), getProgress(), setTheme(theme), getSections() }`.
+Returns `{ root, host, shadow, kind, destroy(), setSource(source, format?), goTo(target), next(), previous(), getProgress(), setTheme(theme), getSections() }`.
 
 - `goTo` accepts a section id (with or without `#`), a CSS selector inside the content, or a section index / progress fraction.
 - `setSource` replaces content and rebuilds the TOC.
@@ -294,6 +301,11 @@ const bytes = await buildFixedLayoutEpub({
 - Image pages embed images under `EPUB/images/page-N.ext` and render a full-page image; HTML pages render sanitized content inside `.webprint-fixed-page`.
 - Each page becomes `EPUB/page-N.xhtml` with a viewport meta tag matching the page size.
 - `spread` on the book (`"auto"`, `"none"`, `"landscape"`, `"portrait"`, `"both"`) controls OPF spread metadata; page spread hints add `page-spread-left`/`page-spread-right` spine properties.
+
+### `buildPagedEpub(source, options)`
+
+- Turns `{ pages, width, height, stylesheet? }` from a `PagedDocument` into a fixed-layout EPUB; each page's outer HTML is wrapped in `.webprint-paged-output`.
+- Keeps the pagination stylesheet plus fixed-page layout CSS; options accept `title`, `author`, `language`, `identifier`, `coverImage`, `metadata`, `spread`, `css` and `pageLabels`.
 
 ### Packaging helpers
 
@@ -436,8 +448,51 @@ await pdf.download("My Game");
 - Bytes/compression: `deflateZlib`, `storedZlibBytes`, `encodeAscii`, `encodeUtf8`, `concatBytes`, `formatNumber`, `pdfTextString`, `toPoints`, `UNIT_TO_POINTS`, `downloadBlob`.
 - Misc: `resolveEncoding`.
 
+## Book config
+
+```ts
+import { buildBook, loadPrintConfig, resolveBook, validatePrintConfig } from "@pandaqi/pq-webprint/config";
+```
+
+A `.printconfig` or `.webprintconfig` file is JSON (`version` must be `1` when present) with keys `metadata`, `content`, `style`, `features`, `outputs` (`pdf`, `epub`, `reader`), `hooks`, `strings`, `locales`, `include` and `extends`.
+
+```json
+{
+    "extends": "series.printconfig",
+    "metadata": { "title": "Book Two", "author": "Pandaqi", "language": "en" },
+    "content": { "chapters": [{ "file": "chapter-1.md" }] },
+    "strings": { "tocTitle": "Contents of {{series}}" },
+    "locales": { "nl": { "metadata": { "title": "Boek Twee" }, "content": { "chapters": [{ "id": "chapter-1", "file": "h1.nl.md" }] } } },
+    "outputs": { "pdf": { "page": { "preset": "a5" } }, "epub": { "layout": "reflowable" }, "reader": { "mode": "paged" } }
+}
+```
+
+- `include` merges shared fragments first, `extends` merges parents next, and the file's own keys override both. Objects merge deeply; arrays replace, except chapter arrays in a locale overlay merge by `id`, overlay by position when no id matches, and append extras. `hooks` values combine into one pipeline. Cycles throw.
+- Chapter entries have `id?`, `file?`, `title?`, `format?` and inline `markdown`, `html` or `text`; `content.frontMatter` and `content.backMatter` work the same way.
+- Shared `style` (`fontFamily`, `fontSize`, `lineHeight`, `paragraphSpacing`, `colors`, `css`, `cssFiles`) feeds PDF, EPUB and reader. `features` toggles `cover`, `toc` and PDF `outline`, with per-output overrides.
+- Locale comes from `options.locale`, a file-name suffix such as `.nl.`, `metadata.language` or `metadata.languages[0]`, defaulting to `en`. The matching `locales[locale]` block is merged last and its chapter entries overlay by `id`.
+- `{{field}}` templates resolve metadata fields and `strings` values; CSS also resolves `{{colors.accent}}`, `{{style.fontFamily}}`, `{{style.fontSize}}` and `{{style.lineHeight}}`.
+- `hooks` accepts a hook object, a module path or an array of paths. Modules export `beforeBuild`, `transformChapter`, `afterPdfPage`, `beforeEpub` directly or via default export. `beforeBuild({ chapters, ...context })`, `transformChapter(chapter, context)`, `afterPdfPage({ doc, page, pageIndex, pageNumber, chapterTitle }, context)` and `beforeEpub(options, context)` match the builder lifecycle.
+- `loadPrintConfig(source, { locale, baseUrl, sourceName, loadText })` accepts a path, JSON string or object and returns a locale-applied config with resolved strings. `validatePrintConfig`, `parsePrintConfig` and `stringifyPrintConfig` support tooling and the editor.
+- `resolveBook({ config, locale, files, loadText, loadBytes, hooks, loadHooksModule })` returns chapters, metadata, cover, CSS and composed hooks; `buildPdfBook`, `buildEpubBook` and `buildReaderOutput` build one output; `buildBook({ config, ..., outputs })` accepts a config path/URL, JSON string or object, builds `"all"` or a chosen list and returns `{ config, locale, metadata, chapters, coverImage, pdf?, epub?, reader? }`. Shared style values project into PDF, EPUB CSS and reader options.
+- `files` maps names to strings, `Uint8Array` or `Blob`; relative chapter, CSS, cover and hook references are rewritten against the config's URL before resolution.
+- `@pandaqi/pq-webprint/config/node` exports `loadPrintConfigFromFiles(source, { baseDir, locale, baseUrl, loadText })` and `buildBookFromFiles(source, options)` with filesystem readers, optional `fetch` for `http(s)` URLs and dynamic `import()` for hook modules.
+
+## Editor
+
+```ts
+import { mountEditor } from "@pandaqi/pq-webprint/editor";
+const editor = mountEditor({ target: "#editor", files: { "book.printconfig": configText, "chapter-1.md": "# One\n\nText." }, format: "pdf" });
+```
+
+- Options: `target`, `config`, `configName`, `files` (map, `File[]` or `FileList`), `locale`, `format` (`"pdf"`, `"epub"` or `"reader"`), `autoBuild`, `buildDelay`, `onBuild`, `onError`.
+- Upload or drop files, pick the active `.printconfig`, edit grouped settings in the schema form or raw JSON, write browser hook code, and switch PDF/EPUB/Reader tabs. Format-specific groups hide or show per tab, and the PDF/EPUB download button hides on Reader.
+- Configs without chapters derive chapters from uploaded Markdown/HTML/text files in name order; a `cover.*` image fills a missing cover. Missing titles default to `Untitled book`.
+- Returns `{ root, host, shadow, getFormat(), setFormat(format), getConfig(), setConfig(config, configName?), setFiles(files), getFiles(), getResult(), build(format?), download(format?), destroy() }`.
+- The editor is only in `/editor` and `dist/pq-webprint.editor.global.js` (which exposes `PQ_WEBPRINT` and `PQ_WEBPRINT_EDITOR`). The main entry, `/config` and `dist/pq-webprint.global.js` do not include editor code.
+
 ## Tests and benchmarks
 
-- `bun run test` — unit tests for CSS rules, shared helpers, PDF writer/encoders/forms/encryption/fonts, markup, reader packaging and EPUB.
-- `bun run test:browser` — Chrome checks for pagination, footnotes, bleed/marks, multi-column/flex/grid, reader, EPUB unzip/DOMParser, printing and PDF output.
+- `bun run test` — unit tests for CSS rules, shared helpers, PDF writer/encoders/forms/encryption/fonts, markup, reader packaging, EPUB and the book config pipeline.
+- `bun run test:browser` — Chrome checks for pagination, footnotes, bleed/marks, multi-column/flex/grid, reader (including EPUB/PDF/paged), leader fill, paged-to-EPUB export, editor previews/downloads, printing and PDF output.
 - `bun run benchmark` — real browser comparison against Paged.js and jsPDF; see [benchmarks](https://github.com/Pandaqi/pq-webprint/blob/main/docs/benchmarks.md).

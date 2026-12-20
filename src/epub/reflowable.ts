@@ -32,6 +32,7 @@ export interface ReflowableEpubOptions
     css?: string;
     coverImage?: Uint8Array | EpubImageInput;
     metadata?: Record<string, string>;
+    includeToc?: boolean;
 }
 
 const DEFAULT_CSS = `body { font-family: Georgia, serif; line-height: 1.55; margin: 0 auto; max-width: 38em; padding: 1em; }\nh1, h2, h3 { line-height: 1.2; }\nimg { max-width: 100%; height: auto; }\npre { white-space: pre-wrap; }\n`;
@@ -129,6 +130,7 @@ export const buildReflowableEpub = async (options: ReflowableEpubOptions): Promi
         files.push(built.file);
         manifest.push({ id: `chapter-${index + 1}`, href: built.href, mediaType: "application/xhtml+xml" });
         spine.push({ idref: `chapter-${index + 1}` });
+        if(options.includeToc === false) { return; }
         const children = built.headings.map((heading) => ({ ...heading, href: `${built.href}${heading.href}` }));
         navEntries.push({ href: built.href, label: built.title, children: children.length > 0 ? children : undefined });
     });

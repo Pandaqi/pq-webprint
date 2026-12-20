@@ -4,9 +4,10 @@ Small, friendly tools for print, PDF and reading in one zero-dependency package.
 
 - **Paginate** HTML for print with paged-media CSS.
 - **Write PDFs** with vectors, text, fonts, images, forms, links and encryption.
-- **Read** text, Markdown, HTML or a URL in a clean shadow-DOM reader.
-- **Export EPUB** as a reflowable book or a fixed-layout book.
-- TypeScript types included, tree-shakeable subpaths and one browser bundle.
+- **Read** text, Markdown, HTML, URLs, EPUBs or PDFs in a clean shadow-DOM reader.
+- **Export EPUB** as a reflowable book, a fixed-layout book or from paged pages.
+- **Build books from config** with one `.printconfig` and tweak them in an optional browser editor.
+- TypeScript types included, tree-shakeable subpaths and separate main/editor browser bundles.
 
 ## Print a page
 
@@ -57,12 +58,33 @@ const bytes = await buildReflowableEpub({
 });
 ```
 
+## Build from config
+
+```ts
+import { buildBook } from "@pandaqi/pq-webprint/config";
+
+const result = await buildBook({
+    config: "https://example.com/moon.printconfig",
+    files: { "chapter-1.md": "# One\n\nFirst chapter." },
+});
+```
+
+Or tweak the same config live in the editor:
+
+```ts
+import { mountEditor } from "@pandaqi/pq-webprint/editor";
+
+mountEditor({ target: "#editor" });
+```
+
 ## More
 
 - [Pagination guide](/guide/pagination)
 - [PDF guide](/guide/pdf)
 - [Reader guide](/guide/reader)
 - [EPUB guide](/guide/epub)
+- [Book config guide](/guide/config)
+- [Editor guide](/guide/editor)
 - [Architecture](/architecture)
 - [Benchmarks](/benchmarks)
 - Full API reference: [DOCS.md](https://github.com/Pandaqi/pq-webprint/blob/main/DOCS.md).

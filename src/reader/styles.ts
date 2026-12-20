@@ -43,7 +43,23 @@ export const READER_STYLES = `
 .pq-reader-toc a:hover { background: var(--pq-bg); }
 .pq-reader-toc a[aria-current="true"] { color: var(--pq-accent); font-weight: 600; }
 .pq-reader-viewport { flex: 1; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth; min-width: 0; background: var(--pq-bg); }
-.pq-reader-content { max-width: 65ch; margin: 0 auto; padding: clamp(1rem, 4vw, 2.25rem); font-size: var(--pq-font-size); line-height: 1.7; overflow-wrap: break-word; }
+.pq-reader[data-mode="paged"] .pq-reader-viewport { overflow-x: auto; overflow-y: hidden; padding: 1.25rem clamp(1rem, 4vw, 2.25rem); box-sizing: border-box; }
+.pq-reader[data-mode="paged"] .pq-reader-content { max-width: none; padding: 0; height: 100%; column-fill: auto; }
+.pq-reader[data-mode="paged"] .pq-reader-content > .pq-reader-cover { width: 100%; height: 100%; max-height: 100%; margin: 0; border-radius: 0; object-fit: contain; break-after: column; }
+.pq-reader[data-mode="paged"] .pq-reader-content > :first-child { margin-top: 0; }
+.pq-reader-pdf-mode .pq-reader-controls, .pq-reader-pdf-mode .pq-reader-actions, .pq-reader-pdf-mode .pq-reader-toc { display: none !important; }
+.pq-reader-pdf { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 360px; background: var(--pq-surface); }
+.pq-reader-pdf[hidden] { display: none; }
+.pq-reader-pdf-frame { flex: 1; width: 100%; height: 100%; min-height: 360px; border: 0; background: var(--pq-bg); }
+.pq-reader-pdf-open { align-self: flex-end; padding: 0.4rem 0.8rem; font-size: 0.8rem; color: var(--pq-accent); }
+.pq-reader-epub-chapter + .pq-reader-epub-chapter { margin-top: 2.5rem; padding-top: 2rem; border-top: 1px solid var(--pq-border); }
+.pq-reader[data-epub-layout="fixed"] .pq-reader-viewport { overflow: auto; padding: 1rem; }
+.pq-reader[data-epub-layout="fixed"] .pq-reader-content { max-width: none; margin: 0 auto; padding: 0; height: auto; display: flex; flex-direction: column; align-items: center; gap: 1.25rem; column-fill: auto; overflow: visible; }
+.pq-reader[data-epub-layout="fixed"] .pq-reader-content > .pq-reader-epub-chapter { flex: none; width: min(100%, var(--pq-epub-page-width, 100%)); height: auto; aspect-ratio: var(--pq-epub-page-ratio, auto); max-width: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: var(--pq-bg); box-shadow: 0 2px 14px rgba(0, 0, 0, 0.18); }
+.pq-reader[data-epub-layout="fixed"] .pq-reader-content > .pq-reader-epub-chapter + .pq-reader-epub-chapter { margin-top: 0; padding-top: 0; border-top: 0; }
+.pq-reader[data-epub-layout="fixed"] .pq-reader-content .webprint-fixed-page { width: 100%; height: 100%; overflow: hidden; }
+.pq-reader[data-epub-layout="fixed"] .pq-reader-content .webprint-fixed-page img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pq-reader-content { max-width: 65ch; margin: 0 auto; padding: clamp(1rem, 4vw, 2.25rem); font-family: var(--pq-font-family, inherit); font-size: var(--pq-font-size); line-height: var(--pq-line-height, 1.7); overflow-wrap: break-word; }
 .pq-reader-content > :first-child { margin-top: 0; }
 .pq-reader-content h1, .pq-reader-content h2, .pq-reader-content h3 { line-height: 1.25; margin: 1.6em 0 0.6em; scroll-margin-top: 1rem; }
 .pq-reader-content h1 { font-size: 1.7em; }

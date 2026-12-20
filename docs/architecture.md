@@ -7,6 +7,8 @@ Ship one package with two independent lanes, a small shared core and shared mark
 - **Paginate lane** keeps HTML, CSS and browser DOM layout.
 - **PDF lane** writes PDF bytes directly and needs no DOM.
 - **Reader and EPUB** sit on the DOM/packaging side and reuse the shared sanitizer/markup adapter.
+- **Book config** sits beside the lanes and builds PDF, EPUB and reader output from one JSON format with inheritance, locales and hooks.
+- **Editor** is a separate top-layer browser UI that consumes the book config pipeline and stays out of every other entry and bundle.
 - **Shared layer 0** holds units, paper sizes, bytes, zlib, ZIP, XML helpers and downloads.
 - No lane imports the other; the linter enforces the layers.
 
@@ -53,6 +55,13 @@ Ship one package with two independent lanes, a small shared core and shared mark
 - ZIP/XML primitives live in layer 0 so neither lane owns packaging.
 - Layer position: level 4.
 
+### Book config and editor
+
+- `@pandaqi/pq-webprint/config` is a book-level orchestrator, not a fourth renderer: PDF goes through the PDF writer/flow renderer, EPUB through the EPUB builders and reader output through reader markup/options.
+- Configs merge before resolution (`include`, `extends`, own keys; locales last), then resolve chapters, cover, CSS and hooks into one `ResolvedBook` that every output consumes, keeping setting parity across formats.
+- Node-only filesystem loading lives in `/config/node` so the browser entry stays free of Node imports.
+- `@pandaqi/pq-webprint/editor` is level 5 like `global`; it imports the config pipeline and mounts only when explicitly imported. The main global bundle omits it; a separate editor bundle adds it.
+
 ### PDF writer features
 
 - Vector drawing, standard fonts, TrueType embedding, transparency, PNG passthrough, presets, templates, links, outlines, attachments, JavaScript, AcroForm fields and RC4 encryption stay inside the PDF lane.
@@ -72,8 +81,8 @@ Ship one package with two independent lanes, a small shared core and shared mark
 | 1 | `src/pdf/*`, `src/paginate/css/*`, `src/markup/*` |
 | 2 | paginate `types`, `dom`, `split`, `base-css`, `assets` |
 | 3 | `src/paginate/flow/*` |
-| 4 | `src/paginate/{index,paginate,print}.ts`, `src/pdf/index.ts`, `src/reader/*`, `src/epub/*` |
-| 5 | `src/index.ts`, `src/global.ts` |
+| 4 | `src/paginate/{index,paginate,print}.ts`, `src/pdf/index.ts`, `src/reader/*`, `src/epub/*`, `src/config/*` |
+| 5 | `src/index.ts`, `src/global.ts`, `src/editor/*` |
 
 ## Consequences
 

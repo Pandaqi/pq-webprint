@@ -161,10 +161,12 @@ export const paginate = async (options: PaginateOptions): Promise<PagedDocument>
         throw error;
     }
 
+    const geometryCss = engine.geometryCss();
     const geometryStyle = doc.createElement("style");
     geometryStyle.setAttribute(STYLE_ATTR, "geometry");
-    geometryStyle.textContent = engine.geometryCss();
+    geometryStyle.textContent = geometryCss;
     doc.head.appendChild(geometryStyle);
+    const stylesheet = `${buildBaseCss("none")}\n${processed.injectedCss}\n${geometryCss}`;
 
     if(!restore) { stage.remove(); }
 
@@ -190,6 +192,7 @@ export const paginate = async (options: PaginateOptions): Promise<PagedDocument>
         pageCount: pageElements.length,
         width: firstBox ? firstBox.width + firstBox.bleed * 2 : 0,
         height: firstBox ? firstBox.height + firstBox.bleed * 2 : 0,
+        stylesheet,
         destroy,
     };
 };

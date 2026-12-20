@@ -11,7 +11,9 @@ export const createHarness = async () =>
 {
     const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
     const bundlePath = join(root, "dist", "pq-webprint.global.js");
+    const editorBundlePath = join(root, "dist", "pq-webprint.editor.global.js");
     assert.ok(existsSync(bundlePath), "dist/pq-webprint.global.js is missing; run `bun run build` first");
+    assert.ok(existsSync(editorBundlePath), "dist/pq-webprint.editor.global.js is missing; run `bun run build` first");
 
     const chromeCandidates = [
         process.env.CHROME_PATH,
@@ -45,13 +47,13 @@ export const createHarness = async () =>
         }
     };
 
-    const newPage = async () =>
+    const newPage = async ({ editor = false } = {}) =>
     {
         const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1200, height: 900 } });
         const page = await context.newPage();
         page.on("pageerror", (error) => console.log("      [pageerror]", error.message));
         await page.setContent("<!doctype html><html><head><meta charset='utf-8'></head><body></body></html>");
-        await page.addScriptTag({ path: bundlePath });
+        await page.addScriptTag({ path: editor ? editorBundlePath : bundlePath });
         return { context, page };
     };
 

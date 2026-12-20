@@ -11,6 +11,7 @@ export interface PagedDocument
     pageCount: number;
     width: number;
     height: number;
+    stylesheet: string;
     destroy(): void;
 }
 

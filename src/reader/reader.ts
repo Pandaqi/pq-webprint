@@ -1,237 +1,60 @@
-import { clampProgress, formatReaderClock, isReaderUrlSource } from "../shared/reader-helpers";
-import { sanitizeHtml, toSafeHtml, type ContentSourceObject } from "../markup";
-import { READER_STYLES } from "./styles";
+import { clampProgress } from "../shared/reader-helpers";
+import {
+    assignHeadingIds, loadReaderSource, parseProgressMode, parseTheme, persistReaderState, persistReaderTheme,
+    readPersistedState, readerSourceTitleFromUrl, type LoadedPdfSource, type LoadedReaderSource, type LoadedSource,
+} from "./reader-source";
+import { clearPagedLayout, measurePagedLayout, pageForElement, pageForScroll, pagedProgress, type PagedMetrics } from "./paged-mode";
+import { applyEpubPresentation, attachReaderEvents, createReaderDom, renderTocList, updateReaderMeta } from "./reader-dom";
 import type {
-    ReaderFormat, ReaderInstance, ReaderOptions, ReaderProgressMode, ReaderSection, ReaderSource, ReaderTheme,
+    ReaderFormat, ReaderInstance, ReaderKind, ReaderOptions, ReaderProgressMode, ReaderSection, ReaderSource, ReaderTheme,
 } from "./types";
 
 const THEME_CYCLE: ReaderTheme[] = ["auto", "light", "dark", "sepia"];
 
-const resolveTarget = (target: HTMLElement | string): HTMLElement =>
-{
-    if(typeof target !== "string") { return target; }
-    const found = document.querySelector(target);
-    if(!(found instanceof HTMLElement)) { throw new Error(`pq-webprint reader: target not found: ${target}`); }
-    return found;
-};
-
-const uniqueId = (raw: string, used: Set<string>): string =>
-{
-    let candidate = raw;
-    let counter = 2;
-    while(used.has(candidate))
-    {
-        candidate = `${raw}-${counter}`;
-        counter++;
-    }
-    used.add(candidate);
-    return candidate;
-};
-
-const assignHeadingIds = (article: HTMLElement): ReaderSection[] =>
-{
-    const headings = Array.from(article.querySelectorAll<HTMLElement>("h1, h2, h3"));
-    const used = new Set<string>();
-    const sections: ReaderSection[] = [];
-    headings.forEach((heading, index) =>
-    {
-        const existing = heading.id.trim();
-        const id = uniqueId(existing || `reader-section-${index + 1}`, used);
-        heading.id = id;
-        const title = (heading.textContent ?? "").replace(/\s+/g, " ").trim() || `Section ${index + 1}`;
-        sections.push({ id, title, element: heading, index });
-    });
-    if(sections.length > 0) { return sections; }
-    const fallbackId = uniqueId("reader-start", used);
-    article.id = fallbackId;
-    return [{ id: fallbackId, title: "Start", element: article, index: 0 }];
-};
-
-const sourceToHtml = (source: ReaderSource, format: ReaderFormat): { html: string; title?: string; author?: string } =>
-{
-    if(source instanceof Element)
-    {
-        const title = source.querySelector("h1, h2")?.textContent?.trim() || undefined;
-        return { html: sanitizeHtml(source.innerHTML), title };
-    }
-    if(typeof source === "string") { return { html: toSafeHtml(source, format).html }; }
-    const obj = source as ContentSourceObject & { title?: string; author?: string };
-    return { html: toSafeHtml(obj, format).html, title: obj.title, author: obj.author };
-};
-
-const parseTheme = (value: string | null): ReaderTheme =>
-{
-    if(value === "light" || value === "dark" || value === "sepia") { return value; }
-    return "auto";
-};
-
-const parseProgressMode = (value: string | null): ReaderProgressMode =>
-{
-    if(value === "pages" || value === "both" || value === "none") { return value; }
-    return "scroll";
-};
-
-const readPersistedState = (key: string | undefined): { sectionId: string; progress: number } | null =>
-{
-    if(!key) { return null; }
-    try
-    {
-        const raw = localStorage.getItem(key);
-        if(!raw) { return null; }
-        const data = JSON.parse(raw) as { sectionId?: string; progress?: number };
-        return { sectionId: data.sectionId ?? "", progress: typeof data.progress === "number" ? data.progress : 0 };
-    }
-    catch
-    {
-        return null;
-    }
-};
-
-export interface ReaderElementAttributes
-{
-    source?: ReaderSource;
-    format?: ReaderFormat;
-    title?: string;
-    author?: string;
-    theme?: string | null;
-    progress?: string | null;
-    persistKey?: string | null;
-    controls?: string | null;
-    height?: string | null;
-    fontSize?: string | null;
-    onProgress?: (progress: number) => void;
-    onSection?: (section: ReaderSection) => void;
-}
-
-const makeButton = (doc: Document, text: string, label: string): HTMLButtonElement =>
-{
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.textContent = text;
-    button.setAttribute("aria-label", label);
-    return button;
-};
-
 export const mountReader = (options: ReaderOptions): ReaderInstance =>
 {
     if(typeof document === "undefined") { throw new Error("pq-webprint reader needs a browser DOM."); }
-    const doc = document;
-    const target = resolveTarget(options.target);
-    const host = doc.createElement("div");
-    host.className = "pq-reader-host";
-    host.style.display = "block";
-    if(options.height) { host.style.setProperty("--pq-reader-height", options.height); }
-    target.appendChild(host);
-    const shadow = host.attachShadow({ mode: "open" });
-    const style = doc.createElement("style");
-    style.textContent = READER_STYLES;
-    shadow.appendChild(style);
-
-    const shell = doc.createElement("div");
-    shell.className = "pq-reader";
-    shell.dataset.theme = options.theme ?? "auto";
-    if(options.fontSize !== undefined) { shell.style.setProperty("--pq-font-size", `${options.fontSize}px`); }
+    const pagedMode = options.mode === "paged";
     const controlsOn = options.controls !== false;
     const progressMode: ReaderProgressMode = options.progress ?? "scroll";
+    const dom = createReaderDom(document, options.target, {
+        pagedMode, controlsOn, progressMode, theme: options.theme ?? "auto", fontSize: options.fontSize, height: options.height,
+        fontFamily: options.fontFamily, lineHeight: options.lineHeight, colors: options.colors, tocTitle: options.tocTitle,
+    });
+    const {
+        host, shadow, shell, controls, metaEl, progressTrack, progressFill, toc, tocList, viewport, article, cover,
+        pdfPanel, pdfEmbed, pdfLink, actions,
+    } = dom;
     const abort = new AbortController();
     let sections: ReaderSection[] = [];
     let activeIndex = -1;
     let destroyed = false;
     let scrollFrame = 0;
+    let layoutFrame = 0;
     let currentProgress = 0;
     let titleValue = options.title ?? "";
     let authorValue = options.author ?? "";
     let theme: ReaderTheme = options.theme ?? "auto";
-
-    const header = doc.createElement("header");
-    header.className = "pq-reader-header";
-    const headingBox = doc.createElement("div");
-    headingBox.className = "pq-reader-heading";
-    const titleEl = doc.createElement("h1");
-    titleEl.className = "pq-reader-title";
-    const authorEl = doc.createElement("p");
-    authorEl.className = "pq-reader-author";
-    headingBox.append(titleEl, authorEl);
-    const controls = doc.createElement("div");
-    controls.className = "pq-reader-controls";
-    const tocButton = makeButton(doc, "Contents", "Toggle table of contents");
-    const prevButton = makeButton(doc, "Prev", "Previous section");
-    const nextButton = makeButton(doc, "Next", "Next section");
-    const themeButton = makeButton(doc, "Theme", "Change theme");
-    const metaEl = doc.createElement("span");
-    metaEl.className = "pq-reader-meta";
-    controls.append(tocButton, prevButton, nextButton, themeButton, metaEl);
-    header.append(headingBox, controls);
-    const progressTrack = doc.createElement("div");
-    progressTrack.className = "pq-reader-progress";
-    progressTrack.setAttribute("role", "progressbar");
-    progressTrack.setAttribute("aria-valuemin", "0");
-    progressTrack.setAttribute("aria-valuemax", "100");
-    const progressFill = doc.createElement("div");
-    progressFill.className = "pq-reader-progress-fill";
-    progressTrack.appendChild(progressFill);
-    if(progressMode === "none") { progressTrack.hidden = true; }
-    if(!controlsOn) { controls.hidden = true; }
-
-    const body = doc.createElement("div");
-    body.className = "pq-reader-body";
-    const toc = doc.createElement("aside");
-    toc.className = "pq-reader-toc";
-    toc.hidden = true;
-    const tocTitle = doc.createElement("h2");
-    tocTitle.textContent = "Contents";
-    const tocList = doc.createElement("ol");
-    toc.append(tocTitle, tocList);
-    const viewport = doc.createElement("div");
-    viewport.className = "pq-reader-viewport";
-    viewport.tabIndex = 0;
-    viewport.setAttribute("role", "region");
-    viewport.setAttribute("aria-label", "Reading content");
-    const article = doc.createElement("article");
-    article.className = "pq-reader-content";
-    const cover = doc.createElement("img");
-    cover.className = "pq-reader-cover";
-    cover.alt = "Cover";
-    if(!options.cover) { cover.hidden = true; }
-    else { cover.src = options.cover; }
-    viewport.append(cover, article);
-    body.append(toc, viewport);
-    const actions = doc.createElement("div");
-    actions.className = "pq-reader-actions";
-    const footerPrev = makeButton(doc, "Previous", "Previous section");
-    const footerNext = makeButton(doc, "Next", "Next section");
-    actions.append(footerPrev, footerNext);
-    if(!controlsOn) { actions.hidden = true; }
-    shell.append(header, progressTrack, body, actions);
-    shadow.appendChild(shell);
+    let kindValue: ReaderKind = "text";
+    let loadToken = 0;
+    let sectionObserver: IntersectionObserver | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    let revokePdf: (() => void) | null = null;
+    let coverSource = options.cover ?? "";
+    let pagedPage = 0;
+    let pagedMetrics: PagedMetrics = { pageWidth: 1, pageHeight: 1, pageCount: 1 };
 
     const setTheme = (next: ReaderTheme): void =>
     {
         theme = next;
         shell.dataset.theme = next;
-        themeButton.textContent = `Theme: ${next}`;
-        try
-        {
-            if(options.persistKey) { localStorage.setItem(`${options.persistKey}:theme`, next); }
-        }
-        catch
-        {
-            return;
-        }
+        dom.themeButton.textContent = `Theme: ${next}`;
+        persistReaderTheme(options.persistKey, next);
     };
 
     const saveProgress = (): void =>
     {
-        if(!options.persistKey) { return; }
-        try
-        {
-            const section = sections[activeIndex];
-            localStorage.setItem(options.persistKey, JSON.stringify({ sectionId: section?.id ?? "", progress: currentProgress }));
-        }
-        catch
-        {
-            return;
-        }
+        persistReaderState(options.persistKey, sections[activeIndex]?.id ?? "", currentProgress);
     };
 
     const applyProgress = (progress: number): void =>
@@ -239,9 +62,10 @@ export const mountReader = (options: ReaderOptions): ReaderInstance =>
         currentProgress = clampProgress(progress);
         progressFill.style.width = `${(currentProgress * 100).toFixed(2)}%`;
         progressTrack.setAttribute("aria-valuenow", String(Math.round(currentProgress * 100)));
-        const count = sections.length;
-        const sectionNumber = count > 0 ? Math.min(count, activeIndex + 1) : 0;
-        metaEl.textContent = progressMode === "none" ? "" : `${sectionNumber}/${count} · ${Math.round(currentProgress * 100)}%`;
+        const percent = Math.round(currentProgress * 100);
+        const sectionNumber = sections.length > 0 ? Math.min(sections.length, activeIndex + 1) : 0;
+        const label = pagedMode ? `${pagedPage + 1}/${pagedMetrics.pageCount} · ${percent}%` : `${sectionNumber}/${sections.length} · ${percent}%`;
+        metaEl.textContent = progressMode === "none" ? "" : label;
         if(options.onProgress) { options.onProgress(currentProgress); }
         saveProgress();
     };
@@ -249,7 +73,7 @@ export const mountReader = (options: ReaderOptions): ReaderInstance =>
     const updateActive = (nextIndex: number): void =>
     {
         if(nextIndex === activeIndex) { return; }
-        activeIndex = Math.max(0, Math.min(sections.length - 1, nextIndex));
+        activeIndex = sections.length > 0 ? Math.max(0, Math.min(sections.length - 1, nextIndex)) : -1;
         for(const anchor of Array.from(tocList.querySelectorAll("a")))
         {
             const active = anchor.dataset.section === sections[activeIndex]?.id;
@@ -259,26 +83,66 @@ export const mountReader = (options: ReaderOptions): ReaderInstance =>
         if(options.onSection && sections[activeIndex]) { options.onSection(sections[activeIndex]); }
     };
 
+    const activeIndexForPage = (page: number): number =>
+    {
+        let candidate = 0;
+        sections.forEach((section, index) =>
+        {
+            if(pageForElement(article, section.element, pagedMetrics.pageWidth) <= page) { candidate = index; }
+        });
+        return candidate;
+    };
+
+    const activeIndexFromLayout = (): number =>
+    {
+        if(sections.length === 0) { return -1; }
+        if(pagedMode)
+        {
+            return activeIndexForPage(pageForScroll(viewport, pagedMetrics.pageWidth, pagedMetrics.pageCount));
+        }
+        const viewportTop = viewport.getBoundingClientRect().top;
+        const threshold = viewport.getBoundingClientRect().height * 0.35;
+        let candidate = 0;
+        sections.forEach((section, index) =>
+        {
+            const top = section.element.getBoundingClientRect().top - viewportTop;
+            if(top <= threshold) { candidate = index; }
+        });
+        return candidate;
+    };
+
     const computeScrollProgress = (): number =>
     {
+        if(pagedMode) { return pagedProgress(pagedPage, pagedMetrics.pageCount); }
         if(progressMode === "pages") { return sections.length > 1 ? activeIndex / (sections.length - 1) : 1; }
         const max = viewport.scrollHeight - viewport.clientHeight;
         if(max <= 0) { return 1; }
         return clampProgress(viewport.scrollTop / max);
     };
 
-    const updateFromScroll = (): void =>
+    const disconnectSections = (): void =>
     {
-        if(destroyed) { return; }
-        const viewportTop = viewport.getBoundingClientRect().top;
-        let candidate = 0;
-        const threshold = viewport.getBoundingClientRect().height * 0.35;
-        sections.forEach((section, index) =>
+        sectionObserver?.disconnect();
+        sectionObserver = null;
+    };
+
+    const observeSections = (): void =>
+    {
+        disconnectSections();
+        if(typeof IntersectionObserver === "undefined" || sections.length === 0) { return; }
+        sectionObserver = new IntersectionObserver(() =>
         {
-            const top = section.element.getBoundingClientRect().top - viewportTop;
-            if(top <= threshold) { candidate = index; }
-        });
-        updateActive(candidate);
+            if(destroyed || kindValue === "pdf") { return; }
+            updateActive(activeIndexFromLayout());
+        }, { root: viewport, threshold: [0, 0.25, 0.5, 0.75] });
+        for(const section of sections) { sectionObserver.observe(section.element); }
+    };
+
+    const applyPagedScrollState = (): void =>
+    {
+        if(!pagedMode || kindValue === "pdf") { return; }
+        pagedPage = pageForScroll(viewport, pagedMetrics.pageWidth, pagedMetrics.pageCount);
+        updateActive(activeIndexForPage(pagedPage));
         applyProgress(computeScrollProgress());
     };
 
@@ -288,8 +152,50 @@ export const mountReader = (options: ReaderOptions): ReaderInstance =>
         scrollFrame = requestAnimationFrame(() =>
         {
             scrollFrame = 0;
-            updateFromScroll();
+            if(pagedMode)
+            {
+                applyPagedScrollState();
+                return;
+            }
+            if(!sectionObserver) { updateActive(activeIndexFromLayout()); }
+            applyProgress(computeScrollProgress());
         });
+    };
+
+    const layoutPaged = (): void =>
+    {
+        if(!pagedMode || kindValue === "pdf") { return; }
+        clearPagedLayout(article);
+        pagedMetrics = measurePagedLayout(article, viewport);
+        pagedPage = Math.max(0, Math.min(pagedMetrics.pageCount - 1, pagedPage));
+        viewport.scrollLeft = pagedPage * pagedMetrics.pageWidth;
+        updateActive(activeIndexForPage(pagedPage));
+        applyProgress(computeScrollProgress());
+    };
+
+    const scheduleResize = (): void =>
+    {
+        if(layoutFrame) { return; }
+        layoutFrame = requestAnimationFrame(() =>
+        {
+            layoutFrame = 0;
+            if(pagedMode)
+            {
+                layoutPaged();
+                return;
+            }
+            scheduleScrollUpdate();
+        });
+    };
+
+    const goToPage = (page: number): void =>
+    {
+        if(!pagedMode) { return; }
+        const target = Math.max(0, Math.min(pagedMetrics.pageCount - 1, page));
+        pagedPage = target;
+        viewport.scrollLeft = target * pagedMetrics.pageWidth;
+        updateActive(activeIndexForPage(target));
+        applyProgress(computeScrollProgress());
     };
 
     const goToSection = (index: number): void =>
@@ -297,6 +203,11 @@ export const mountReader = (options: ReaderOptions): ReaderInstance =>
         const section = sections[Math.max(0, Math.min(sections.length - 1, index))];
         if(!section) { return; }
         updateActive(section.index);
+        if(pagedMode)
+        {
+            goToPage(pageForElement(article, section.element, pagedMetrics.pageWidth));
+            return;
+        }
         saveProgress();
         section.element.scrollIntoView({ behavior: "smooth", block: "start" });
         if(progressMode === "pages") { applyProgress(computeScrollProgress()); }
@@ -310,6 +221,11 @@ export const mountReader = (options: ReaderOptions): ReaderInstance =>
             return true;
         }
         if(value < 0 || value > 1) { return false; }
+        if(pagedMode)
+        {
+            goToPage(Math.round((pagedMetrics.pageCount - 1) * value));
+            return true;
+        }
         const max = viewport.scrollHeight - viewport.clientHeight;
         viewport.scrollTo({ top: max * value, behavior: "smooth" });
         return true;
@@ -324,64 +240,115 @@ export const mountReader = (options: ReaderOptions): ReaderInstance =>
         try { found = article.querySelector(targetValue); }
         catch { found = null; }
         if(!(found instanceof HTMLElement)) { return false; }
-        found.scrollIntoView({ behavior: "smooth", block: "start" });
         const index = sections.findIndex((section) => section.element === found || section.element.contains(found));
+        if(pagedMode)
+        {
+            goToPage(pageForElement(article, found, pagedMetrics.pageWidth));
+            updateActive(index >= 0 ? index : activeIndex);
+            return true;
+        }
+        found.scrollIntoView({ behavior: "smooth", block: "start" });
         if(index >= 0) { updateActive(index); }
         return true;
     };
 
     const next = (): void =>
     {
+        if(pagedMode)
+        {
+            goToPage(pagedPage + 1);
+            return;
+        }
         if(activeIndex + 1 < sections.length) { goToSection(activeIndex + 1); return; }
         viewport.scrollBy({ top: viewport.clientHeight * 0.9, behavior: "smooth" });
     };
 
     const previous = (): void =>
     {
+        if(pagedMode)
+        {
+            goToPage(pagedPage - 1);
+            return;
+        }
         if(activeIndex > 0) { goToSection(activeIndex - 1); return; }
         viewport.scrollBy({ top: -viewport.clientHeight * 0.9, behavior: "smooth" });
     };
 
     const renderToc = (): void =>
     {
-        tocList.textContent = "";
-        for(const section of sections)
+        renderTocList(dom, sections, (section) =>
         {
-            const li = doc.createElement("li");
-            const link = doc.createElement("a");
-            link.href = `#${section.id}`;
-            link.dataset.section = section.id;
-            link.textContent = section.title;
-            link.addEventListener("click", (event) =>
-            {
-                event.preventDefault();
-                goToSection(section.index);
-                viewport.focus();
-            }, { signal: abort.signal });
-            li.appendChild(link);
-            tocList.appendChild(li);
-        }
-        toc.hidden = sections.length <= 1;
-        tocButton.hidden = sections.length <= 1;
+            goToSection(section.index);
+            viewport.focus();
+        }, abort.signal);
     };
 
     const updateMeta = (): void =>
     {
-        titleEl.textContent = titleValue || "Untitled";
-        authorEl.textContent = authorValue;
-        authorEl.hidden = !authorValue;
-        const words = (article.textContent ?? "").trim().split(/\s+/).filter(Boolean).length;
-        const minutes = words / 200;
-        metaEl.dataset.readTime = formatReaderClock(minutes);
+        updateReaderMeta(dom, titleValue, authorValue, article);
     };
 
-    const loadContent = (source: ReaderSource, format: ReaderFormat = "auto", fetchedText?: string): void =>
+    const restoreTextMode = (): void =>
     {
-        const resolvedSource = fetchedText === undefined ? source : fetchedText;
-        const parsed = sourceToHtml(resolvedSource, format);
-        article.innerHTML = parsed.html;
-        titleValue = options.title ?? parsed.title ?? titleValue ?? "";
-        authorValue = options.author ?? parsed.author ?? authorValue ?? "";
+        shell.classList.remove("pq-reader-pdf-mode");
+        viewport.hidden = false;
+        pdfPanel.hidden = true;
+        progressTrack.hidden = progressMode === "none";
+        controls.hidden = !controlsOn;
+        actions.hidden = !controlsOn;
+        pdfEmbed.removeAttribute("src");
+        pdfLink.removeAttribute("href");
+        if(revokePdf) { revokePdf(); revokePdf = null; }
+        kindValue = "text";
+    };
+
+    const showPdf = (loaded: LoadedPdfSource): void =>
+    {
+        if(revokePdf) { revokePdf(); }
+        applyEpubPresentation(document, shell, shadow);
+        disconnectSections();
+        kindValue = "pdf";
+        revokePdf = loaded.revoke ?? null;
+        shell.classList.add("pq-reader-pdf-mode");
+        viewport.hidden = true;
+        toc.hidden = true;
+        progressTrack.hidden = true;
+        controls.hidden = true;
+        actions.hidden = true;
+        pdfPanel.hidden = false;
+        pdfEmbed.src = loaded.url;
+        pdfEmbed.setAttribute("title", titleValue || "PDF document");
+        pdfLink.href = loaded.url;
+        const derived = loaded.url.startsWith("blob:") ? undefined : readerSourceTitleFromUrl(loaded.url);
+        titleValue = options.title ?? loaded.title ?? derived ?? titleValue ?? "";
+        authorValue = options.author ?? loaded.author ?? authorValue ?? "";
+        sections = [];
+        activeIndex = -1;
+        updateActive(-1);
+        updateMeta();
+        currentProgress = 0;
+        progressFill.style.width = "0%";
+        progressTrack.setAttribute("aria-valuenow", "0");
+        metaEl.textContent = "PDF";
+        instance.kind = "pdf";
+    };
+
+    const loadContent = (loaded: LoadedReaderSource): void =>
+    {
+        const wasPdf = shell.classList.contains("pq-reader-pdf-mode");
+        if(wasPdf) { restoreTextMode(); }
+        kindValue = loaded.kind;
+        instance.kind = loaded.kind;
+        applyEpubPresentation(document, shell, shadow, loaded);
+        const resolvedCover = options.cover ?? loaded.cover ?? coverSource;
+        coverSource = resolvedCover ?? "";
+        cover.hidden = !resolvedCover;
+        if(resolvedCover) { cover.src = resolvedCover; }
+        article.textContent = "";
+        article.innerHTML = loaded.html;
+        if(!cover.hidden) { article.prepend(cover); }
+        titleValue = options.title ?? loaded.title ?? titleValue ?? "";
+        authorValue = options.author ?? loaded.author ?? authorValue ?? "";
         sections = assignHeadingIds(article);
         activeIndex = -1;
         renderToc();
@@ -389,59 +356,131 @@ export const mountReader = (options: ReaderOptions): ReaderInstance =>
         const persisted = readPersistedState(options.persistKey);
         const savedIndex = persisted ? sections.findIndex((section) => section.id === persisted.sectionId) : -1;
         updateActive(savedIndex >= 0 ? savedIndex : 0);
+        if(pagedMode)
+        {
+            viewport.scrollLeft = 0;
+            clearPagedLayout(article);
+            pagedMetrics = measurePagedLayout(article, viewport);
+            pagedPage = savedIndex >= 0
+                ? pageForElement(article, sections[savedIndex].element, pagedMetrics.pageWidth)
+                : 0;
+            pagedPage = Math.max(0, Math.min(pagedMetrics.pageCount - 1, pagedPage));
+            viewport.scrollLeft = pagedPage * pagedMetrics.pageWidth;
+            applyProgress(computeScrollProgress());
+            observeSections();
+            return;
+        }
         applyProgress(persisted && savedIndex >= 0 ? persisted.progress : 0);
         viewport.scrollTop = 0;
+        observeSections();
         if(savedIndex < 0) { return; }
         sections[savedIndex].element.scrollIntoView({ behavior: "auto", block: "start" });
     };
 
-    const setSource = (source: ReaderSource, format: ReaderFormat = "auto"): void =>
+    const showError = (): void =>
     {
-        if(typeof source === "string" && isReaderUrlSource(source))
-        {
-            article.innerHTML = `<p class="pq-reader-loading">Loading...</p>`;
-            fetch(source).then((response) =>
-            {
-                if(!response.ok) { throw new Error(`HTTP ${response.status}`); }
-                return response.text();
-            }).then((text) =>
-            {
-                if(destroyed) { return; }
-                const inferred: ReaderFormat = format === "auto" && /\.(?:md|markdown)(?:$|[?#])/i.test(source) ? "markdown" : format;
-                loadContent(source, inferred, text);
-            }).catch(() =>
-            {
-                if(destroyed) { return; }
-                article.innerHTML = `<p class="pq-reader-error">Could not load this source.</p>`;
-            });
-            return;
-        }
-        loadContent(source, format);
+        restoreTextMode();
+        applyEpubPresentation(document, shell, shadow);
+        disconnectSections();
+        instance.kind = "text";
+        sections = [];
+        activeIndex = -1;
+        renderToc();
+        article.innerHTML = `<p class="pq-reader-error">Could not load this source.</p>`;
     };
 
-    tocButton.addEventListener("click", () =>
+    const applyLoaded = (loaded: LoadedSource): void =>
     {
-        toc.hidden = !toc.hidden;
-        tocButton.setAttribute("aria-expanded", String(!toc.hidden));
-    }, { signal: abort.signal });
-    themeButton.addEventListener("click", () =>
+        if(loaded.kind === "pdf") { showPdf(loaded); return; }
+        loadContent(loaded);
+    };
+
+    const showLoading = (): void =>
     {
-        const index = THEME_CYCLE.indexOf(theme);
-        setTheme(THEME_CYCLE[(index + 1) % THEME_CYCLE.length]);
-    }, { signal: abort.signal });
-    prevButton.addEventListener("click", previous, { signal: abort.signal });
-    footerPrev.addEventListener("click", previous, { signal: abort.signal });
-    nextButton.addEventListener("click", next, { signal: abort.signal });
-    footerNext.addEventListener("click", next, { signal: abort.signal });
+        const wasPdf = shell.classList.contains("pq-reader-pdf-mode");
+        if(wasPdf) { restoreTextMode(); }
+        applyEpubPresentation(document, shell, shadow);
+        disconnectSections();
+        sections = [];
+        activeIndex = -1;
+        renderToc();
+        article.innerHTML = `<p class="pq-reader-loading">Loading...</p>`;
+    };
+
+    const setSource = (source: ReaderSource, format: ReaderFormat = "auto"): void =>
+    {
+        loadToken++;
+        const token = loadToken;
+        let loaded: LoadedSource | Promise<LoadedSource>;
+        try
+        {
+            loaded = loadReaderSource(source, format);
+        }
+        catch
+        {
+            showError();
+            return;
+        }
+        if(!(loaded instanceof Promise))
+        {
+            applyLoaded(loaded);
+            return;
+        }
+        showLoading();
+        loaded.then((result) =>
+        {
+            if(destroyed || token !== loadToken) { return; }
+            applyLoaded(result);
+        }).catch(() =>
+        {
+            if(destroyed || token !== loadToken) { return; }
+            showError();
+        });
+    };
+
+    const instance: ReaderInstance = {
+        root: shell,
+        host,
+        shadow,
+        kind: "text",
+        destroy: () =>
+        {
+            if(destroyed) { return; }
+            destroyed = true;
+            loadToken++;
+            abort.abort();
+            disconnectSections();
+            resizeObserver?.disconnect();
+            resizeObserver = null;
+            if(scrollFrame) { cancelAnimationFrame(scrollFrame); }
+            if(layoutFrame) { cancelAnimationFrame(layoutFrame); }
+            if(revokePdf) { revokePdf(); }
+            revokePdf = null;
+            host.remove();
+        },
+        setSource,
+        goTo,
+        next,
+        previous,
+        getProgress: () => currentProgress,
+        setTheme,
+        getSections: () => sections.map((section) => ({ ...section })),
+    };
+
     viewport.addEventListener("scroll", scheduleScrollUpdate, { passive: true, signal: abort.signal });
-    window.addEventListener("resize", scheduleScrollUpdate, { passive: true, signal: abort.signal });
-    viewport.addEventListener("keydown", (event) =>
+    window.addEventListener("resize", scheduleResize, { passive: true, signal: abort.signal });
+    if(typeof ResizeObserver !== "undefined")
     {
-        if(event.key === "ArrowLeft" || event.key === "PageUp") { event.preventDefault(); previous(); return; }
-        if(event.key === "ArrowRight" || event.key === "PageDown" || event.key === " ") { event.preventDefault(); next(); return; }
-        if(event.key === "Home") { event.preventDefault(); goToSection(0); return; }
-        if(event.key === "End") { event.preventDefault(); goToSection(sections.length - 1); }
-    }, { signal: abort.signal });
+        resizeObserver = new ResizeObserver(scheduleResize);
+        resizeObserver.observe(viewport);
+    }
+    attachReaderEvents(dom, abort.signal, {
+        previous,
+        next,
+        home: () => { if(pagedMode) { goToPage(0); return; } goToSection(0); },
+        end: () => { if(pagedMode) { goToPage(pagedMetrics.pageCount - 1); return; } goToSection(sections.length - 1); },
+        cycleTheme: () => setTheme(THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length]),
+    });
 
     try
     {
@@ -454,27 +493,6 @@ export const mountReader = (options: ReaderOptions): ReaderInstance =>
     }
     setTheme(theme);
     setSource(options.source, options.format ?? "auto");
-
-    const instance: ReaderInstance = {
-        root: shell,
-        host,
-        shadow,
-        destroy: () =>
-        {
-            if(destroyed) { return; }
-            destroyed = true;
-            abort.abort();
-            if(scrollFrame) { cancelAnimationFrame(scrollFrame); }
-            host.remove();
-        },
-        setSource,
-        goTo,
-        next,
-        previous,
-        getProgress: () => currentProgress,
-        setTheme,
-        getSections: () => sections.map((section) => ({ ...section })),
-    };
     return instance;
 };
 

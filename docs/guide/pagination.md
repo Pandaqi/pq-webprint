@@ -63,7 +63,6 @@ import { paginate, printPaged, collectStyles } from "@pandaqi/pq-webprint/pagina
 
 - Page floats beyond footnotes and running elements beyond `string-set`/margin boxes are not covered.
 - Arbitrary fragmentation inside a single grid cell is not attempted; grid rows move as tracks.
-- `leader()` inserts its fill token rather than filling the remaining margin-box width dynamically.
 
 ## Next
 

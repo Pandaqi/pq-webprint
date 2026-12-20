@@ -82,6 +82,9 @@ export const buildBaseCss = (isolate: Isolation): string =>
 .webprint-output .webprint-footnote-call { font-size: 0.75em; line-height: 0; vertical-align: super; }
 .webprint-output .webprint-margin { position: absolute; overflow: hidden; display: flex; box-sizing: border-box; margin: 0; padding: 0; }
 .webprint-output .webprint-margin > * { max-width: 100%; }
+.webprint-output .webprint-leader-line { display: flex; align-items: baseline; width: 100%; max-width: 100%; overflow: hidden; white-space: pre; }
+.webprint-output .webprint-leader-before, .webprint-output .webprint-leader-after { flex: 0 0 auto; white-space: pre; }
+.webprint-output .webprint-leader-fill { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: pre; }
 ${ALIGNMENT_CSS}
 .webprint-output .webprint-split-from { margin-top: 0 !important; padding-top: 0 !important; text-indent: 0 !important; }
 .webprint-output .webprint-split-to { margin-bottom: 0 !important; padding-bottom: 0 !important; }

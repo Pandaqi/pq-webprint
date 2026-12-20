@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as bookConfig from "@pandaqi/pq-webprint/config";
+import * as nodeConfig from "@pandaqi/pq-webprint/config/node";
 import * as epub from "@pandaqi/pq-webprint/epub";
 import * as markup from "@pandaqi/pq-webprint/markup";
+import { parseEpub } from "@pandaqi/pq-webprint/reader";
 
 const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const pngBytes = (): Uint8Array => Uint8Array.from(atob(PNG_1X1), (char) => char.charCodeAt(0));
@@ -307,4 +313,182 @@ test("EPUB packaging helpers escape metadata and reject invalid options", async 
     await expect(epub.buildReflowableEpub({ title: "Book", chapters: [] })).rejects.toThrow();
     await expect(epub.buildFixedLayoutEpub({ title: "Book", pageWidth: 0, pageHeight: 10, pages: [{}] })).rejects.toThrow();
     await expect(epub.buildFixedLayoutEpub({ title: "Book", pageWidth: 10, pageHeight: 10, pages: [] })).rejects.toThrow();
+});
+
+test("printconfig loads includes, extends, locales and validates its shape", async () =>
+{
+    const files: Record<string, string> = {
+        "series.webprintconfig": JSON.stringify({
+            version: 1,
+            metadata: { author: "Series Author", language: "en" },
+            style: { fontFamily: "Georgia, serif", fontSize: 11 },
+            features: { toc: false },
+            strings: { series: "Series" },
+            outputs: { pdf: { page: { preset: "a5" } } },
+        }),
+        "shared.webprintconfig": JSON.stringify({ id: "shared", style: { colors: { text: "#222222" } }, strings: { tocTitle: "Contents of {{series}}" } }),
+        "book.nl.printconfig": JSON.stringify({
+            extends: ["series.webprintconfig"],
+            include: "shared.webprintconfig",
+            metadata: { title: "Default" },
+            content: { chapters: [{ id: "one", file: "one.md" }, { id: "two", file: "two.md" }] },
+            locales: {
+                nl: { metadata: { title: "Boek" }, strings: { series: "Reeks" }, content: { chapters: [{ id: "one", title: "Eerste" }] } },
+                en: { metadata: { title: "Book" } },
+            },
+            hooks: ["hooks-a.js"],
+        }),
+    };
+    const loadText = async (ref: string): Promise<string> => files[ref.split("/").pop() ?? ""] ?? "";
+    const config = await bookConfig.loadPrintConfig("book.nl.printconfig", { baseUrl: "https://example.test/books/", loadText });
+    expect(config.id).toBe("shared");
+    expect(config.locale).toBe("nl");
+    expect(config.metadata?.title).toBe("Boek");
+    expect(config.metadata?.author).toBe("Series Author");
+    expect(config.metadata?.language).toBe("nl");
+    expect(config.style?.fontSize).toBe(11);
+    expect(config.style?.colors?.text).toBe("#222222");
+    expect(config.features?.toc).toBe(false);
+    expect(config.outputs?.pdf?.page?.preset).toBe("a5");
+    expect(config.content?.chapters?.map((chapter) => [chapter.id, chapter.title, chapter.file])).toEqual([
+        ["one", "Eerste", "https://example.test/books/one.md"], ["two", undefined, "https://example.test/books/two.md"],
+    ]);
+    expect(config.strings?.tocTitle).toBe("Contents of Reeks");
+    expect(Array.isArray(config.hooks)).toBe(true);
+    expect((config.hooks as string[])[0].endsWith("hooks-a.js")).toBe(true);
+    const english = await bookConfig.loadPrintConfig("book.nl.printconfig", { locale: "en", baseUrl: "https://example.test/books/", loadText });
+    expect(english.metadata?.title).toBe("Book");
+    expect(english.locale).toBe("en");
+    expect(bookConfig.inferLocaleFromName("my-book.en-GB.webprintconfig")).toBe("en-gb");
+    expect(() => bookConfig.parsePrintConfig("{broken")).toThrow();
+    expect(() => bookConfig.parsePrintConfig(JSON.stringify({ version: 2 }))).toThrow();
+    expect(bookConfig.validatePrintConfig({ metadata: { title: "" }, content: { chapters: [] } }).length).toBeGreaterThanOrEqual(2);
+    const cyclic: Record<string, string> = {
+        "a.webprintconfig": JSON.stringify({ extends: "b.webprintconfig" }),
+        "b.webprintconfig": JSON.stringify({ extends: "a.webprintconfig" }),
+    };
+    const cycleLoader = async (ref: string): Promise<string> => cyclic[ref.split("/").pop() ?? ""] ?? "";
+    await expect(bookConfig.loadPrintConfig("a.webprintconfig", { baseUrl: "https://example.test/", loadText: cycleLoader })).rejects.toThrow(/cycle/i);
+    const overlay = bookConfig.applyLocale({
+        metadata: { title: "Base" }, content: { chapters: [{ file: "a.md" }, { file: "b.md" }] },
+        locales: { nl: { content: { chapters: [{ id: "first", file: "a.nl.md", title: "Een" }] } } },
+    }, "nl");
+    expect(overlay.content?.chapters?.map((chapter) => [chapter.title, chapter.file])).toEqual([["Een", "a.nl.md"], [undefined, "b.md"]]);
+});
+
+test("buildBook renders PDF flow pages, EPUB output and reader output from one config", async () =>
+{
+    const seen: string[] = [];
+    const config: bookConfig.PrintConfig = {
+        version: 1,
+        metadata: { title: "Flow Book", author: "Tester", description: "Desc", language: "en", cover: "cover.png", keywords: ["one", "two"] },
+        strings: { tocTitle: "Inhoud" },
+        style: { fontSize: 14, colors: { text: "#123456" }, css: "body { color: {{colors.text}}; }" },
+        features: { toc: false },
+        content: {
+            frontMatter: [{ title: "Preface", markdown: "Welcome" }],
+            chapters: [
+                { id: "c1", file: "chapters/c1.md" },
+                { id: "c2", title: "Second", markdown: "## Sub\n\nText with *italic* and **bold**.\n\n1. One\n2. Two\n\n> Quote\n\n```\ncode line\n```\n\n---\n\n![img](img.png)" },
+            ],
+            backMatter: [{ title: "After", text: "Back" }],
+        },
+        outputs: {
+            pdf: { page: { preset: "a4", margin: "18mm" }, typography: { fontSize: 13, headingScale: 1.1 }, header: { left: "{{title}}" }, footer: { right: "Page {{page}} / {{pages}}" } },
+            epub: { css: "p { orphans: 2; }", identifier: "urn:test:flow" },
+            reader: { theme: "sepia", fontSize: 20, mode: "paged" },
+        },
+        hooks: "hooks.js",
+    };
+    const result = await bookConfig.buildBook({
+        config,
+        files: { "chapters/c1.md": "# One\n\nFirst chapter.", "img.png": pngBytes(), "cover.png": pngBytes() },
+        loadHooksModule: async () => ({
+            transformChapter: (chapter: { id: string; html: string }) =>
+            {
+                seen.push(chapter.id);
+                return `${chapter.html}<p class="hooked">Hooked</p>`;
+            },
+        }),
+        outputs: "all",
+    });
+    const pdfText = new TextDecoder("latin1").decode(result.pdf);
+    expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
+    expect(pdfText).toContain("/MediaBox [0 0 595.2756 841.8898]");
+    expect(pdfText).toContain("/Outlines");
+    expect(pdfText.includes("Flow Book")).toBe(true);
+    expect((pdfText.match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length).toBeGreaterThanOrEqual(5);
+    expect(seen).toEqual(["preface", "c1", "c2", "after"]);
+    const epubMap = await entryMap(result.epub as Uint8Array);
+    const opf = new TextDecoder().decode(epubMap.get("EPUB/package.opf"));
+    expect(opf).toContain("<dc:title>Flow Book</dc:title>");
+    expect(opf).toContain("<dc:creator>Tester</dc:creator>");
+    expect(opf).toContain("urn:test:flow");
+    const chapterOne = new TextDecoder().decode(epubMap.get("EPUB/chapter-2.xhtml"));
+    expect(chapterOne).toContain("First chapter.");
+    expect(chapterOne).toContain("class=\"hooked\"");
+    const css = new TextDecoder().decode(epubMap.get("EPUB/style.css"));
+    expect(css).toContain("font-size: 14pt;");
+    expect(css).toContain("body { color: #123456; }");
+    expect(css).toContain("p { orphans: 2; }");
+    const nav = new TextDecoder().decode(epubMap.get("EPUB/nav.xhtml"));
+    expect(nav).not.toContain("chapter-1.xhtml");
+    expect(result.reader?.options.mode).toBe("paged");
+    expect(result.reader?.options.theme).toBe("sepia");
+    expect(result.reader?.options.tocTitle).toBe("Inhoud");
+    const stringBook = await bookConfig.buildBook({
+        config: JSON.stringify({ version: 1, metadata: { title: "String Book" }, style: { fontSize: 23 }, strings: { tocTitle: "Inhoud String" },
+            content: { chapters: [{ markdown: "# One\n\nText" }] }, outputs: { reader: {}, epub: {} } }),
+        outputs: ["reader", "epub"],
+    });
+    expect(stringBook.reader?.options.fontSize).toBe(23);
+    expect(stringBook.reader?.options.tocTitle).toBe("Inhoud String");
+    expect(new TextDecoder().decode((await entryMap(stringBook.epub as Uint8Array)).get("EPUB/style.css"))).toContain("font-size: 23pt;");
+    expect(result.reader?.options.cover?.startsWith("data:image/png;base64,")).toBe(true);
+    expect(result.reader?.source.html).toContain("data-chapter-id=\"c1\"");
+    expect(result.reader?.source.html).toContain("hooked");
+    const parsed = await parseEpub(result.epub as Uint8Array);
+    expect(parsed.title).toBe("Flow Book");
+    expect(parsed.author).toBe("Tester");
+    expect(parsed.chapterCount).toBe(4);
+    expect(parsed.html).toContain("First chapter.");
+    expect(parsed.cover?.startsWith("data:image/png;base64,")).toBe(true);
+});
+
+test("node config loader reads extends, locale file names, CSS and hook modules from disk", async () =>
+{
+    const dir = mkdtempSync(join(tmpdir(), "pq-webprint-config-"));
+    try
+    {
+        writeFileSync(join(dir, "series.webprintconfig"), JSON.stringify({
+            version: 1, metadata: { author: "Node Author" }, style: { fontSize: 12 }, outputs: { pdf: { page: { preset: "a5" } } },
+        }));
+        writeFileSync(join(dir, "chapter.md"), "# Chapter\n\nNode body.");
+        writeFileSync(join(dir, "style.css"), ".x { margin: 0; }");
+        writeFileSync(join(dir, "hooks.mjs"), "export function transformChapter(chapter) { return chapter.html + '<p class=\"node-hook\">Hooked</p>'; }\n");
+        writeFileSync(join(dir, "book.en.webprintconfig"), JSON.stringify({
+            extends: "series.webprintconfig", metadata: { title: "Node Book" },
+            content: { chapters: [{ file: "chapter.md" }] }, style: { cssFiles: ["style.css"] }, hooks: "hooks.mjs",
+            outputs: { epub: { layout: "fixed", pageWidth: 640, pageHeight: 960 } },
+        }));
+        const loaded = await nodeConfig.loadPrintConfigFromFiles("book.en.webprintconfig", { baseDir: dir });
+        expect(loaded.metadata?.title).toBe("Node Book");
+        expect(loaded.metadata?.language).toBe("en");
+        expect(loaded.metadata?.author).toBe("Node Author");
+        expect(loaded.style?.cssFiles?.[0].startsWith("file://")).toBe(true);
+        const built = await nodeConfig.buildBookFromFiles("book.en.webprintconfig", { baseDir: dir, outputs: ["pdf", "epub", "reader"] });
+        expect(new TextDecoder().decode(built.pdf?.subarray(0, 8))).toBe("%PDF-1.4");
+        const map = await entryMap(built.epub as Uint8Array);
+        const opf = new TextDecoder().decode(map.get("EPUB/package.opf"));
+        expect(opf).toContain("pre-paginated");
+        expect(opf).toContain("Node Author");
+        expect(new TextDecoder().decode(map.get("EPUB/style.css"))).toContain(".x { margin: 0; }");
+        expect(new TextDecoder().decode(map.get("EPUB/page-1.xhtml"))).toContain("node-hook");
+        expect(built.reader?.source.html).toContain("Node body.");
+        expect(built.reader?.source.html).toContain("node-hook");
+    }
+    finally
+    {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

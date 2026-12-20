@@ -51,6 +51,21 @@ const bytes = await buildFixedLayoutEpub({
 - Pages become `EPUB/page-N.xhtml` with a viewport meta tag matching the page size.
 - OPF sets `rendition:layout` to `pre-paginated`, viewport metadata, spread metadata and page spread spine properties.
 
+## From paged pages
+
+```ts
+import { paginate } from "@pandaqi/pq-webprint/paginate";
+import { buildPagedEpub } from "@pandaqi/pq-webprint/epub";
+
+const job = await paginate({ content: "<p>Page one</p>", css: "@page { size: 600px 800px; }" });
+const bytes = await buildPagedEpub(
+    { pages: Array.from(job.root.querySelectorAll(".webprint-page")), width: job.width, height: job.height, stylesheet: job.stylesheet },
+    { title: "Picture Book", author: "Pandaqi", pageLabels: ["Cover", "Page one"] },
+);
+```
+
+`buildPagedEpub(source, options)` wraps each `.webprint-page` in a fixed-layout page, keeps the pagination stylesheet and layout CSS, and sets the viewport to `width` × `height`. `source` is `{ pages, width, height, stylesheet? }`; options accept `title`, `author`, `language`, `identifier`, `coverImage`, `metadata`, `spread`, `css`, `pageLabels`.
+
 ## Packaging helpers
 
 - `containerXml()`, `packageOpf(options)`, `navXhtml(title, language, entries)`, `tocNcx(options)`, `xhtmlPage(options)`, `toXhtmlFragment(html)`.

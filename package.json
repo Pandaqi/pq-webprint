@@ -55,6 +55,18 @@
       "types": "./dist/reader/index.d.ts",
       "default": "./dist/reader/index.js"
     },
+    "./config": {
+      "types": "./dist/config/index.d.ts",
+      "default": "./dist/config/index.js"
+    },
+    "./config/node": {
+      "types": "./dist/config/node.d.ts",
+      "default": "./dist/config/node.js"
+    },
+    "./editor": {
+      "types": "./dist/editor/index.d.ts",
+      "default": "./dist/editor/index.js"
+    },
     "./epub": {
       "types": "./dist/epub/index.d.ts",
       "default": "./dist/epub/index.js"

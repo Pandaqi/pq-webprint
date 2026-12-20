@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { execFileSync } from "node:child_process";
 import { dirname, join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUNDLE_FILE, STATIC_FILES } from "./manifest.mjs";
+import { BUNDLE_FILE, EDITOR_BUNDLE_FILE, STATIC_FILES } from "./manifest.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
@@ -88,10 +88,19 @@ for(const [from, to] of STATIC_FILES)
 console.log(pad("rewrite") + "relative import specifiers -> .js");
 fixEsmExtensions(dist);
 
-console.log(pad("bundle") + `dist/${BUNDLE_FILE} (IIFE)`);
+console.log(pad("bundle") + `dist/${BUNDLE_FILE} (IIFE, no editor)`);
 run([
     "build", "scripts/global-entry.ts",
     "--outfile", `dist/${BUNDLE_FILE}`,
+    "--format", "iife",
+    "--target", "browser",
+    "--minify",
+]);
+
+console.log(pad("bundle") + `dist/${EDITOR_BUNDLE_FILE} (IIFE, with editor)`);
+run([
+    "build", "scripts/editor-entry.ts",
+    "--outfile", `dist/${EDITOR_BUNDLE_FILE}`,
     "--format", "iife",
     "--target", "browser",
     "--minify",
