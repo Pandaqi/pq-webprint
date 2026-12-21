@@ -94,14 +94,9 @@ def _theme_font_faces(loaded, theme, config: dict, prefix: str, fonts: dict[str,
         return ""
 
     def face(path: Path, family: str, weight: str, style: str) -> str:
-        return (
-            f'@font-face {{ font-family: "{family}"; '
-            f'src: url("{prefix}{path.name}") format("woff2"); '
-            f"font-weight: {weight}; font-style: {style}; font-display: swap; }}"
-        )
+        return common.font_face_css(path, family, weight, style, prefix)
 
-    family = (config.get("fonts") or {}).get("bodyFamily") or "Bookpipe Serif"
-    display = (config.get("fonts") or {}).get("displayFamily") or family
+    family, display = common.font_families(config)
     parts = []
     for key, weight, style in (
         ("regular", "normal", "normal"), ("bold", "bold", "normal"),
@@ -116,12 +111,14 @@ def _theme_font_faces(loaded, theme, config: dict, prefix: str, fonts: dict[str,
 
 def _plain_css(context: dict) -> str:
     geometry = context["geometry"]
+    body_family, display_family = common.font_families(context.get("config"))
     page_numbers = (
-        "  @bottom-center { content: counter(page); font-family: Georgia, serif; "
+        f'  @bottom-center {{ content: counter(page); font-family: "{body_family}", Georgia, serif; '
         "font-size: 8.5pt; color: #555; }"
         if context.get("page_numbers", True)
         else "  @bottom-center { content: none; }"
     )
+    centered_image_max = max(20, round(geometry["text_height"] - 8, 1))
     return f"""
 {context.get('font_faces', '')}
 
@@ -142,7 +139,11 @@ def _plain_css(context: dict) -> str:
 * {{ box-sizing: border-box; }}
 html, body {{
   margin: 0; padding: 0; background: #ffffff; color: #1a1a1a;
-  font-family: Georgia, "Times New Roman", serif; font-size: 11pt; line-height: 1.45;
+  font-family: "{body_family}", Georgia, "Times New Roman", serif; font-size: 11pt; line-height: 1.45;
+}}
+h1, h2, h3, h4, h5, h6, .toc-heading, .chapter h2, .title-page h1, .story-start h2 {{
+  font-family: "{display_family}", Georgia, "Times New Roman", serif;
+  font-weight: normal;
 }}
 p {{ margin: 0; text-indent: 5mm; text-align: justify; hyphens: auto; orphans: 2; widows: 2; }}
 a {{ color: inherit; text-decoration: none; }}
@@ -154,6 +155,8 @@ a {{ color: inherit; text-decoration: none; }}
 }}
 .title-page h1 {{ margin: 0 0 5mm; font-size: 26pt; line-height: 1.12; font-weight: normal; overflow-wrap: anywhere; }}
 .title-page .cycle {{ margin: 0 0 10mm; font-size: 13pt; font-style: italic; }}
+.title-page .title-lines {{ margin: 0 0 5mm; }}
+.title-page .title-line {{ margin: 0; font-size: 11.5pt; letter-spacing: 0.08em; line-height: 1.5; text-indent: 0; text-align: center; }}
 .title-page .site {{ margin: 0 0 2mm; font-size: 10.5pt; letter-spacing: 0.08em; }}
 .title-page .author {{ margin: 0; font-size: 12pt; }}
 .title-page .bundle-blurb {{ max-width: 96mm; margin: 12mm 0 0; font-size: 10pt; font-style: italic; line-height: 1.5; text-align: center; }}
@@ -162,7 +165,7 @@ a {{ color: inherit; text-decoration: none; }}
 .copyright-page .copyright {{ font-size: 8.5pt; line-height: 1.45; color: #333; }}
 .copyright-page p {{ margin: 0 0 2.6mm; text-indent: 0; text-align: left; hyphens: none; }}
 .toc-page {{ page: toc; break-before: page; }}
-.toc-heading {{ margin: 2mm 0 9mm; font-size: 20pt; font-weight: bold; text-align: center; }}
+.toc-heading {{ margin: 2mm 0 9mm; font-size: 20pt; text-align: center; }}
 .toc-story {{ margin-bottom: 6mm; }}
 .toc-story-title {{ display: flex; align-items: center; gap: 3mm; margin: 0 0 2.5mm; font-size: 12.5pt; font-weight: bold; text-indent: 0; }}
 .toc-icon {{ width: 6.5mm; height: 6.5mm; object-fit: contain; flex: none; }}
@@ -175,7 +178,7 @@ a {{ color: inherit; text-decoration: none; }}
   display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
 }}
 .story-start .start-icon {{ width: 7.5mm; height: 7.5mm; object-fit: contain; margin: 0 0 7mm; }}
-.story-start h2 {{ margin: 0 0 6mm; font-size: 25pt; font-weight: bold; line-height: 1.15; hyphens: none; }}
+.story-start h2 {{ margin: 0 0 6mm; font-size: 25pt; line-height: 1.15; hyphens: none; }}
 .story-start .story-blurb {{ max-width: 94mm; font-size: 11pt; font-style: italic; line-height: 1.5; }}
 .story-start .story-blurb p {{ text-indent: 0; text-align: center; }}
 .story-start .story-meta {{ margin: 8mm 0 0; }}
@@ -192,8 +195,17 @@ a {{ color: inherit; text-decoration: none; }}
 .poem-page .poem-stanza:last-child {{ margin-bottom: 0; }}
 .poem-page .poem-line {{ margin: 0; text-indent: 0; text-align: center; hyphens: none; }}
 .chapter {{ break-before: page; }}
-.chapter h2 {{ margin: 8mm 0 0; font-size: 22pt; font-weight: bold; line-height: 1.2; text-align: center; hyphens: none; }}
-.chapter-divider {{ display: block; width: 44mm; height: auto; margin: 3mm auto 10mm; }}
+.chapter h2 {{ margin: 30mm 0 14mm; font-size: 22pt; line-height: 1.2; text-align: center; hyphens: none; }}
+.chapter-divider {{ display: block; width: 44mm; height: auto; margin: 2mm auto 6mm; }}
+.chapter.centered {{
+  height: {geometry['text_height']}mm;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  text-align: center;
+}}
+.chapter.centered h2 {{ margin: 0 0 8mm; }}
+.chapter.centered p {{ text-indent: 0; text-align: center; }}
+.chapter.centered img {{ display: block; width: auto; height: auto; max-width: 100%; max-height: {centered_image_max}mm; object-fit: contain; margin: 0 auto; }}
+.chapter.centered p.chapter-first::first-letter {{ float: none; margin: 0; font-size: inherit; line-height: inherit; color: inherit; }}
 p.chapter-first {{ text-indent: 0; }}
 {'' if not context.get('drop_caps', True) else '''p.chapter-first::first-letter {
   float: left; margin: 0.05em 0.04em 0 0; font-size: 3.6em; line-height: 0.8; color: #000;
@@ -209,7 +221,8 @@ blockquote p {{ text-indent: 0; }}
 ul, ol {{ margin: 4mm 0 4mm 6mm; padding-left: 4mm; }}
 li {{ margin-bottom: 1mm; }}
 img {{ max-width: 100%; }}
-h3 {{ margin: 5mm 0 2mm; font-size: 12pt; break-after: avoid; }}
+h3 {{ margin: 12mm 0 4mm; font-size: 12pt; break-after: avoid; }}
+h4 {{ margin: 9mm 0 3mm; font-size: 11pt; break-after: avoid; }}
 """
 
 
@@ -281,34 +294,45 @@ def _poem_html(part: Part, converted: dict[str, str], keyed_stanzas: list[list[s
     return "\n".join(parts)
 
 
-def _chapter_pages_css(entries: list[dict], config: dict, info: dict) -> tuple[str, bool]:
+def _chapter_pages_css(entries: list[dict], config: dict, info: dict, geometry: dict) -> tuple[str, bool]:
     headers = config.get("runningHeaders") or {}
     enabled = bool(headers.get("enabled", True))
     show = list(headers.get("show") or ["part", "chapter"])
     outside = bool(headers.get("outside", True))
+    body_family, _display_family = common.font_families(config)
+    centered_side = round((geometry["inner"] + geometry["outer"]) / 2, 2)
+    centered_vertical = round((geometry["top"] + geometry["bottom"]) / 2, 2)
     chapter_pages: list[str] = []
     class_css: list[str] = []
     for part_index, entry in enumerate(entries, start=1):
         for chapter in entry["chapters"]:
             page_name = f"ch{part_index}-{chapter.number}"
             class_css.append(f".{page_name} {{ page: {page_name}; }}")
-            if not enabled:
-                continue
-            pieces = []
-            if "part" in show and entry.get("title"):
-                pieces.append(entry["title"])
-            if "chapter" in show:
-                pieces.append(chapter.label)
-            header = " · ".join(pieces)
+            centered = getattr(chapter, "layout", "default") == "centered"
+            margin_decl = (
+                f"  margin: {centered_vertical}mm {centered_side}mm {centered_vertical}mm {centered_side}mm;\n"
+                if centered else ""
+            )
+            header = ""
+            if enabled:
+                pieces = []
+                if "part" in show and entry.get("title"):
+                    pieces.append(entry["title"])
+                if "chapter" in show:
+                    pieces.append(chapter.label)
+                header = " · ".join(pieces)
             if not header:
+                if margin_decl:
+                    chapter_pages.append(f"@page {page_name} {{\n{margin_decl}}}")
                 continue
             header_face = (
-                'font-family: "Gentium Book Plus", Georgia, serif; '
+                f'font-family: "{body_family}", Georgia, serif; '
                 "font-size: 8pt; color: #777;"
             )
             if outside:
                 chapter_pages.append(
                     f"@page {page_name} {{\n"
+                    f"{margin_decl}"
                     f"  @top-center {{ content: none; }}\n"
                     f"  @top-right {{\n"
                     f"    content: {common.css_string(header)};\n"
@@ -316,6 +340,7 @@ def _chapter_pages_css(entries: list[dict], config: dict, info: dict) -> tuple[s
                     f"  }}\n"
                     f"}}\n"
                     f"@page {page_name}:left {{\n"
+                    f"{margin_decl}"
                     f"  @top-right {{ content: none; }}\n"
                     f"  @top-left {{\n"
                     f"    content: {common.css_string(header)};\n"
@@ -326,6 +351,7 @@ def _chapter_pages_css(entries: list[dict], config: dict, info: dict) -> tuple[s
             else:
                 chapter_pages.append(
                     f"@page {page_name} {{\n"
+                    f"{margin_decl}"
                     f"  @top-right {{ content: none; }}\n"
                     f"  @top-center {{\n"
                     f"    content: {common.css_string(header)};\n"
@@ -459,7 +485,9 @@ def build_pdf(
         icon_path = work / "icons" / f"{part_id}.png"
         icon_rel = icon_path.relative_to(work).as_posix() if icon_path.exists() else ""
         chapter_html = {
-            chapter.number: converted[f"chapter-{part_id}-{chapter.number}"]
+            chapter.number: common.strip_duplicate_heading_html(
+                converted[f"chapter-{part_id}-{chapter.number}"], chapter.title
+            )
             for chapter in part.chapters
         }
         entries.append({
@@ -479,7 +507,7 @@ def build_pdf(
 
     font_faces = _theme_font_faces(loaded, theme, config, "fonts/", fonts)
     logo_width = logo_width_mm(logo_path) if logo_path else 40.0
-    chapter_pages_css, headers_enabled = _chapter_pages_css(entries, config, info)
+    chapter_pages_css, headers_enabled = _chapter_pages_css(entries, config, info, geometry)
 
     extra_css_files = []
     for item in config.get("css") or []:
@@ -569,6 +597,12 @@ def build_pdf(
                 title = title.replace(" &amp; ", ' <span class="amp">&amp;</span> ')
                 parts.append('<section class="title-page" id="bp-title">')
                 parts.append(f'<h1 style="font-size: {title_size}pt">{title}</h1>')
+                title_lines = common.title_page_lines(loaded, model, config)
+                if title_lines:
+                    parts.append('<div class="title-lines">')
+                    for line in title_lines:
+                        parts.append(f'<p class="title-line">{html.escape(line)}</p>')
+                    parts.append('</div>')
                 if model.cycle:
                     parts.append(f'<p class="cycle">{html.escape(model.cycle)}</p>')
                 if info.get("site"):
@@ -656,12 +690,14 @@ def build_pdf(
                 if scene_on:
                     scene_html = '<div class="scene-break"><img class="scene-divider" src="scene-divider.png" alt="" /></div>'
                     body_html = common.SCENE_PARAGRAPH.sub(scene_html, body_html)
-                if drop_caps:
+                if drop_caps and chapter.layout != "centered":
                     body_html = re.sub(r"<p>", '<p class="chapter-first">', body_html, count=1)
-                parts.append(f'<section class="chapter {page_name}" id="bp-chapter-{part_index}-{chapter.number}">')
-                parts.append(f"<h2>{html.escape(chapter.label)}</h2>")
-                if dividers_on:
-                    parts.append('<img class="chapter-divider" src="scene-divider.png" alt="" />')
+                section_class = f"chapter {page_name}" + (" centered" if chapter.layout == "centered" else "")
+                parts.append(f'<section class="{section_class}" id="bp-chapter-{part_index}-{chapter.number}">')
+                if chapter.heading:
+                    parts.append(f"<h2>{html.escape(chapter.label)}</h2>")
+                    if dividers_on and chapter.layout != "centered":
+                        parts.append('<img class="chapter-divider" src="scene-divider.png" alt="" />')
                 parts.append(body_html)
                 parts.append("</section>")
                 parts.append(slot("afterChapter", part, chapter))

@@ -36,6 +36,8 @@ export interface CoverTargetOverride
     safe?: number;
     barcode?: { width: number; height: number; fromBottom: number; fromTrimRight: number };
     defaultPaper?: string;
+    fileName?: string;
+    fileKey?: string;
 }
 
 export interface CoverTargetTable
@@ -51,6 +53,8 @@ export interface CoverTargetTable
     safe: number;
     barcode: { width: number; height: number; fromBottom: number; fromTrimRight: number };
     defaultPaper: string;
+    fileName?: string;
+    fileKey?: string;
 }
 
 export interface WrapDetails
@@ -110,6 +114,7 @@ export interface FontInfo
     style: string;
     format: string;
     dataUrl: string;
+    capRatio: number;
 }
 
 export interface LayerContext

@@ -95,6 +95,7 @@ export const EDITOR_CSS = `
 .preview-cover-item { margin: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .preview-cover-item img { display: block; max-width: 100%; max-height: 68vh; width: auto; height: auto; box-shadow: 0 8px 24px rgba(45, 35, 20, 0.22); background: #fff; }
 .preview-cover-item figcaption { font-size: 11px; color: #5b5347; text-align: center; }
+.preview-cover-warnings { flex: 0 0 100%; padding: 0 0 4px; font-size: 11px; line-height: 1.4; color: #7c5b2a; }
 .preview-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 28px; font-size: 13px; line-height: 1.5; color: #5a5042; background: rgba(250, 246, 238, 0.94); }
 .preview-overlay[hidden] { display: none; }
 .preview-overlay[data-kind="error"] { color: var(--err); background: #fff7f5; white-space: pre-wrap; overflow: auto; }

@@ -29,12 +29,12 @@ Usage:
 
 Options:
   --lang CODE       Language or locale code (default: from config or file name)
-  --out DIR         Output directory (default: ./out)
+  --out DIR         Output directory (default: deliverables next to the config)
   --format LIST     Comma separated formats: pdf, epub, reader (default: enabled formats)
   --pages N         Interior page count for wraparounds (default: cover.pages)
-  --edition LIST    Wrap editions to build: paperback, hardcover
-  --platform LIST   Wrap platforms to build: kdp, d2d
-  --paper NAME      Wrap paper: white, cream, groundwood
+  --edition LIST    Wrap editions to build (comma separated, from cover.editions)
+  --platform LIST   Wrap platforms to build (comma separated, from cover.platforms)
+  --paper NAME      Wrap paper name from the configured target papers
   --lossless        Also write lossless PNG and PDF files where supported
   --web-size N      Front cover WebP width in pixels (default: 900)
   --json            Print plan or cover summary as JSON
@@ -222,7 +222,7 @@ const runBuild = async (parsed: ParsedArgs): Promise<void> =>
     const locale = config.locale;
     const formats = requestedFormats(parsed.flags);
     const result = await buildBookFromFiles(configPath, { baseDir, locale, outputs: formats });
-    const outDir = resolve(flagValue(parsed.flags, "--out") ?? "out");
+    const outDir = resolve(flagValue(parsed.flags, "--out") ?? join(baseDir, "deliverables"));
     mkdirSync(outDir, { recursive: true });
     const base = outputBase(config, locale);
     const written: string[] = [];
@@ -294,7 +294,7 @@ const runCover = async (parsed: ParsedArgs): Promise<void> =>
         lossless: parsed.flags["--lossless"] === true || undefined,
         webSize: numberFlag(parsed.flags, "--web-size"),
     });
-    const outDir = resolve(flagValue(parsed.flags, "--out") ?? "out");
+    const outDir = resolve(flagValue(parsed.flags, "--out") ?? join(baseDir, "deliverables"));
     mkdirSync(outDir, { recursive: true });
     const written: string[] = [];
     for(const file of result.front)

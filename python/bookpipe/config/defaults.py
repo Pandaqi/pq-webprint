@@ -55,7 +55,6 @@ DEFAULTS: dict = {
 
 DEFAULT_PROJECT = {
     "formatVersion": 1,
-    "outputDir": "deliverables",
     "plugins": [],
     "adapters": {},
     "themes": {},

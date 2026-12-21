@@ -4,6 +4,7 @@ import { cloneValue, parsePrintConfig } from "../config/core/merge";
 import {
     buildCoverFiles, compileFrontScene, compileWrapScene, coverEditions, coverPlatforms, trimOf, wrapDetails,
 } from "../config/core/cover/book";
+import { targetTable } from "../config/core/cover/geometry";
 import { createBrowserCoverRenderer } from "../config/core/cover/render";
 import type {
     BookBuildResult, BookFileMap, BookFileValue, BookHooks, BookOutputFormat, CoverPreview, CoverPreviewItem,
@@ -384,8 +385,8 @@ const wrapPageCount = async (
 
 const wrapSelection = (cover: CoverConfig): { editions: string[]; platforms: string[] } =>
 {
-    const editions = coverEditions(cover).filter((item) => item === "paperback" || item === "hardcover");
-    const platforms = coverPlatforms(cover).filter((item) => item === "kdp" || item === "d2d");
+    const editions = coverEditions(cover).filter((item) => item !== "front");
+    const platforms = coverPlatforms(cover);
     return {
         editions: editions.length > 0 ? editions : ["paperback"],
         platforms: platforms.length > 0 ? platforms : ["kdp"],
@@ -423,9 +424,9 @@ const buildCoverPreview = async (input: EditorBuildInput, context: EditorLoaders
     {
         for(const edition of selection.editions)
         {
-            if(platform === "d2d" && edition === "hardcover")
+            if(!targetTable(cover, platform, edition))
             {
-                warnings.push("Draft2Digital has no hardcover; skipping it.");
+                warnings.push(`No cover target for ${platform} ${edition}; skipping it.`);
                 continue;
             }
             const details = wrapDetails({ platform, edition, pages, trim, cover, config: context.loaded, locale: base.locale });

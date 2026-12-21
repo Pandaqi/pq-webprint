@@ -71,23 +71,30 @@ def _make_spine(theme, bundle: dict, config: dict, spine_px: int, work: Path, ch
     return plain.make_spine(bundle, config, spine_px, work, chrome, front, back, opacity)
 
 
+def _store_print(loaded, lang: str) -> dict:
+    languages = loaded.data.get("languages") or {}
+    base = ((languages.get("en") or {}).get("store") or {}).get("print") or {}
+    entry = ((languages.get(lang) or {}).get("store") or {}).get("print") or {}
+    return {**base, **entry}
+
+
+def _capitalized(value: str) -> str:
+    return value[:1].upper() + value[1:] if value else value
+
+
 def saved_paper(loaded, lang: str, platform: str, edition: str) -> str:
     """The paper from the book config, or the platform default."""
-    store = ((loaded.data.get("languages") or {}).get(lang) or {}).get("store") or {}
-    print_cfg = {**((loaded.data.get("languages") or {}).get("en") or {}).get("store", {}).get("print", {}),
-                 **(store.get("print") or {})}
     cover_cfg = loaded.data.get("cover") or {}
     if cover_cfg.get("paper"):
-        return spec.paper_key(cover_cfg["paper"], platform, edition)
-    if platform == "d2d":
-        value = print_cfg.get("paper")
-    elif edition == "hardcover":
-        value = print_cfg.get("paperHardcover") or print_cfg.get("paper")
-    else:
-        value = print_cfg.get("paperKdp") or print_cfg.get("paper")
+        return spec.paper_key(cover_cfg["paper"], platform, edition, cover_cfg)
+    print_cfg = _store_print(loaded, lang)
+    custom = cover_cfg.get("storePaperKey") or cover_cfg.get("store_paper_key")
+    value = print_cfg.get(custom) if isinstance(custom, str) and custom else None
+    if not value:
+        value = print_cfg.get(f"paper{_capitalized(edition)}") or print_cfg.get(f"paper{_capitalized(platform)}") or print_cfg.get("paper")
     if value:
-        return spec.paper_key(value, platform, edition)
-    return spec.default_paper(platform, edition)
+        return spec.paper_key(str(value), platform, edition, cover_cfg)
+    return spec.default_paper(platform, edition, cover_cfg)
 
 
 def build_fronts(
@@ -174,7 +181,7 @@ def build_wraps(
     bundle_root = (out_root or artifacts.output_root(loaded)) / loaded.data["id"]
     cover_cfg = loaded.data.get("cover") or {}
     editions = list(editions or cover_cfg.get("editions") or ["front"])
-    wrap_editions = [edition for edition in editions if edition in ("paperback", "hardcover")]
+    wrap_editions = [edition for edition in editions if edition != "front"]
     platforms = list(platforms or cover_cfg.get("platforms") or ["kdp"])
     if not wrap_editions:
         return []
@@ -215,38 +222,32 @@ def build_wraps(
                     raise BuildError(f"front cover missing: {front_path}. Build the front cover first.")
                 front_image = render.load_image(front_path).convert("RGB")
                 back_image = _make_back(theme, bundle, config, work, chrome, variant, opacity)
-            pairs: list[tuple[str, str]] = []
+            pairs: list[tuple[str, str, dict]] = []
             for candidate in platforms:
                 for edition in wrap_editions:
-                    if candidate == "d2d" and edition != "paperback":
-                        print("NOTE: Draft2Digital has no hardcover; skipping it.", file=sys.stderr)
+                    table = spec.target_table(candidate, edition, cover_cfg)
+                    if table is None:
+                        print(f"NOTE: no cover target for {candidate} {edition}; skipping it.", file=sys.stderr)
                         continue
-                    pairs.append((candidate, edition))
+                    pairs.append((candidate, edition, table))
             mapping: dict[str, Path] = {}
             spines = {}
-            for plat, edition in pairs:
+            for plat, edition, table in pairs:
+                name = spec.wrap_file_base(plat, edition, table)
+                wrap_key = spec.wrap_file_key(plat, edition, table)
+                paper_for_lang = paper or saved_paper(loaded, lang, plat, edition)
                 if design_cfg is not None:
                     trim_w, trim_h = design._trim_of(loaded, design_cfg)
-                    paper_for_lang = paper or saved_paper(loaded, lang, plat, edition)
-                    details = design.wrap_details(plat, edition, int(page_total), trim_w, trim_h, paper_for_lang, design_cfg)
+                    details = spec.wrap_details(plat, edition, int(page_total), trim_w, trim_h, paper_for_lang, cover_cfg)
                     for warning in details["warnings"]:
                         print(f"WARNING: {edition}: {warning}", file=sys.stderr)
                     scene = design.compile_wrap_scene(loaded, model, lang, plat, edition, int(page_total), paper_for_lang)
                     image_wrap = design.render_scene_png(scene, work, f"wrap-{plat}-{edition}", chrome)
-                    target_size = None
-                    if edition == "paperback":
-                        if plat == "d2d":
-                            name, wrap_key = "paperback-wraparound-d2d", "d2d_paperback_wraparound"
-                        else:
-                            name, wrap_key = "paperback-wraparound", "paperback_wraparound"
-                    else:
-                        name, wrap_key = "hardcover-wraparound", "hardcover_wraparound"
                 else:
-                    paper_for_lang = paper or saved_paper(loaded, lang, plat, edition)
-                    details = spec.details(
+                    details = spec.wrap_details(
                         plat, edition, int(page_total),
                         config["book"]["trim_width_in"], config["book"]["trim_height_in"],
-                        paper_for_lang,
+                        paper_for_lang, cover_cfg,
                     )
                     for warning in details["warnings"]:
                         print(f"WARNING: {edition}: {warning}", file=sys.stderr)
@@ -258,24 +259,16 @@ def build_wraps(
                             front_image, back_image, opacity,
                         )
                         spines[spine_px] = spine_image
-                    if edition == "paperback":
-                        image_wrap = wrap.paperback(front_image, back_image, spine_image, config)
-                        if plat == "d2d":
-                            name = "paperback-wraparound-d2d"
-                            wrap_key = "d2d_paperback_wraparound"
-                        else:
-                            name = "paperback-wraparound"
-                            wrap_key = "paperback_wraparound"
-                    else:
+                    if edition == "hardcover":
                         image_wrap = wrap.hardcover(front_image, back_image, spine_image, config, details)
-                        name = "hardcover-wraparound"
-                        wrap_key = "hardcover_wraparound"
-                    target_size = None
-                    if plat == "d2d":
-                        target_size = (
-                            round(details["width_in"] * dpi),
-                            round(details["height_in"] * dpi),
-                        )
+                    else:
+                        image_wrap = wrap.paperback(front_image, back_image, spine_image, config)
+                target_size = None
+                if plat == "d2d":
+                    target_size = (
+                        round(details["width_in"] * dpi),
+                        round(details["height_in"] * dpi),
+                    )
                 wrap_files = wrap.write(
                     image_wrap, target, name, config, target_size, lossless=lossless,
                     page_size=(details["width_in"], details["height_in"]),
@@ -324,7 +317,7 @@ def run_cover(
         loaded, adapter, models, languages, out_root=out_root, lossless=lossless,
         opacity=opacity, variant=variant, keep_work=keep_work,
     )
-    if any(edition in ("paperback", "hardcover") for edition in editions):
+    if any(edition != "front" for edition in editions):
         results += build_wraps(
             loaded, adapter, models, languages, editions=editions, platforms=platforms,
             paper=paper, pages=pages, out_root=out_root, lossless=lossless,

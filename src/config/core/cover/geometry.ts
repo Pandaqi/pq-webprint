@@ -16,6 +16,14 @@ const TRIMS: Record<string, TrimSize> = {
     "a5": { widthIn: 148 / 25.4, heightIn: 210 / 25.4 },
 };
 
+const PAPER_ALIASES: Record<string, string> = { white: "white", cream: "cream", groundwood: "groundwood", "ground wood": "groundwood" };
+
+const TARGET_FIELDS = [
+    "spinePerPage", "spine_per_page", "spineExtra", "spine_extra", "bleed", "bleedX", "bleed_x", "bleedY", "bleed_y",
+    "minPages", "min_pages", "maxPages", "max_pages", "spineTextMinPages", "spine_text_min_pages", "papers",
+    "defaultPaper", "default_paper", "safe", "barcode", "fileName", "file_name", "fileKey", "file_key",
+];
+
 export const parseTrim = (value: string | undefined): TrimSize =>
 {
     const raw = (value ?? "5.5x8.5in").trim().toLowerCase().replace(/\s+/g, "");
@@ -71,6 +79,12 @@ const BASE_TARGETS: Record<string, Record<string, CoverTargetTable>> = {
         },
     },
 };
+
+const genericTarget = (): CoverTargetTable => ({
+    spinePerPage: {}, spineExtra: 0, bleedX: 0.125, bleedY: 0.125, minPages: 0, maxPages: {}, spineTextMinPages: 0,
+    papers: ["white", "cream"], safe: 0.25, barcode: { width: 2, height: 1.2, fromBottom: 0.25, fromTrimRight: 0.25 },
+    defaultPaper: "white",
+});
 
 const numberMap = (value: CoverValue | undefined): Record<string, number> | undefined =>
 {
@@ -132,6 +146,10 @@ const applyMeta = (result: CoverTargetTable, record: CoverConfig): void =>
     if(Array.isArray(papers)) { result.papers = papers.filter((item) => typeof item === "string") as string[]; }
     const defaultPaper = pickField(record, ["defaultPaper", "default_paper"]);
     if(typeof defaultPaper === "string") { result.defaultPaper = defaultPaper; }
+    const fileName = pickField(record, ["fileName", "file_name"]);
+    if(typeof fileName === "string" && fileName.trim().length > 0) { result.fileName = fileName.trim(); }
+    const fileKey = pickField(record, ["fileKey", "file_key"]);
+    if(typeof fileKey === "string" && fileKey.trim().length > 0) { result.fileKey = fileKey.trim(); }
     const barcode = asRecord(pickField(record, ["barcode"]));
     if(!barcode) { return; }
     assignBarcode(result.barcode, barcode);
@@ -151,6 +169,9 @@ const applyOverride = (table: CoverTargetTable, raw: CoverConfig | undefined): C
 {
     if(!raw) { return table; }
     const result: CoverTargetTable = { ...table, barcode: { ...table.barcode } };
+    if(typeof result.spinePerPage === "object") { result.spinePerPage = { ...result.spinePerPage }; }
+    if(typeof result.maxPages === "object") { result.maxPages = { ...result.maxPages }; }
+    result.papers = [...table.papers];
     applySpine(result, raw);
     applyBleed(result, raw);
     applyLimits(result, raw);
@@ -174,18 +195,28 @@ const platformOverrideTable = (cover: CoverConfig | undefined): CoverConfig | un
     return wrap ? asRecord(pickField(wrap, ["targets"])) : undefined;
 };
 
+const platformOverride = (selected: CoverConfig, platform: string, edition: string): CoverConfig | undefined =>
+{
+    const platformBlock = asRecord(readField(selected, platform));
+    if(!platformBlock) { return undefined; }
+    const entry = asRecord(readField(platformBlock, edition)) ?? asRecord(readField(platformBlock, "all"));
+    if(entry) { return entry; }
+    return TARGET_FIELDS.some((key) => readField(platformBlock, key) !== undefined) ? platformBlock : undefined;
+};
+
 export const targetOverrides = (cover: CoverConfig | undefined, platform: string, edition: string): CoverConfig | undefined =>
 {
     const selected = platformOverrideTable(cover);
     if(!selected) { return undefined; }
-    const platformBlock = asRecord(readField(selected, platform));
-    if(!platformBlock) { return asRecord(readField(selected, `${platform}.${edition}`)); }
-    return asRecord(readField(platformBlock, edition)) ?? asRecord(readField(platformBlock, "all"));
+    const direct = platformOverride(selected, platform, edition);
+    if(direct) { return direct; }
+    return asRecord(readField(selected, `${platform}.${edition}`)) ?? asRecord(readField(selected, `${platform}.all`));
 };
 
 export const paperKey = (paper: string | undefined, table: CoverTargetTable): string =>
 {
-    const name = String(paper ?? "").trim().toLowerCase();
+    const raw = String(paper ?? "").trim().toLowerCase();
+    const name = PAPER_ALIASES[raw] ?? raw;
     return table.papers.includes(name) ? name : table.defaultPaper;
 };
 
@@ -201,12 +232,20 @@ const perPageOf = (table: CoverTargetTable, paper: string): number =>
     return table.spinePerPage[paper] ?? table.spinePerPage.white ?? 0;
 };
 
-const mergeTable = (base: CoverTargetTable, cover: CoverConfig | undefined, platform: string, edition: string): CoverTargetTable =>
+export const targetTable = (cover: CoverConfig | undefined, platform: string, edition: string): CoverTargetTable | undefined =>
 {
-    let table = applyOverride(base, targetOverrides(cover, platform, edition));
+    const base = findTable(platform, edition);
+    const override = targetOverrides(cover, platform, edition);
+    if(!base && !override) { return undefined; }
+    let table = applyOverride(base ?? genericTarget(), override);
     const wrap = cover ? asRecord(pickField(cover, ["wrap"])) : undefined;
     if(wrap) { table = applyOverride(table, wrap); }
     return table;
+};
+
+export const targetAvailable = (cover: CoverConfig | undefined, platform: string, edition: string): boolean =>
+{
+    return targetTable(cover, platform, edition) !== undefined;
 };
 
 const forcedSpineOf = (cover: CoverConfig | undefined): number | undefined =>
@@ -226,7 +265,9 @@ const pageWarnings = (table: CoverTargetTable, pages: number, paper: string): st
     return warnings;
 };
 
-const round4 = (value: number): number => Math.round(value * 10000) / 10000;
+const round4 = (value: number): number => Math.floor(value * 10000 + 0.5) / 10000;
+
+const capitalize = (value: string): string => value.length > 0 ? value[0].toUpperCase() + value.slice(1) : value;
 
 const printPaperRecord = (config: object | undefined, locale: string | undefined): CoverConfig =>
 {
@@ -248,10 +289,53 @@ const savedPaperOf = (options: {
     const fromCover = strField(options.cover ?? {}, ["paper"], "");
     if(fromCover.length > 0) { return fromCover; }
     const print = printPaperRecord(options.config, options.locale);
-    let keys = ["paperKdp", "paper"];
-    if(options.platform === "d2d") { keys = ["paper"]; }
-    else if(options.edition === "hardcover") { keys = ["paperHardcover", "paper"]; }
+    const customKey = strField(options.cover ?? {}, ["storePaperKey", "store_paper_key"], "");
+    const keys: string[] = [];
+    if(customKey.length > 0) { keys.push(customKey); }
+    keys.push(`paper${capitalize(options.edition)}`, `paper${capitalize(options.platform)}`, "paper");
     return strField(print, keys, "");
+};
+
+const cleanFilePart = (value: string): string =>
+{
+    const base = String(value).trim().replace(/\\/g, "/").split("/").pop() ?? "";
+    return base.replace(/\.(?:pdf|png)$/i, "").trim();
+};
+
+const cleanFileKey = (value: string): string => String(value).trim().replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+
+const cleanedFileName = (value: string | undefined): string | undefined =>
+{
+    if(!value) { return undefined; }
+    const cleaned = cleanFilePart(value);
+    return cleaned.length > 0 ? cleaned : undefined;
+};
+
+const cleanedFileKey = (value: string | undefined): string | undefined =>
+{
+    if(!value) { return undefined; }
+    const cleaned = cleanFileKey(value);
+    return cleaned.length > 0 ? cleaned : undefined;
+};
+
+export const wrapFileBase = (platform: string, edition: string, table?: CoverTargetTable): string =>
+{
+    const custom = cleanedFileName(table?.fileName);
+    if(custom) { return custom; }
+    const base = `${edition}-wraparound`;
+    return platform === "kdp" ? base : `${base}-${platform}`;
+};
+
+export const wrapFileKey = (platform: string, edition: string, table?: CoverTargetTable): string =>
+{
+    const custom = cleanedFileKey(table?.fileKey);
+    if(custom) { return custom; }
+    return platform === "kdp" ? `${edition}_wraparound` : `${platform}_${edition}_wraparound`;
+};
+
+export const wrapFileName = (platform: string, edition: string, extension: string, table?: CoverTargetTable): string =>
+{
+    return `${wrapFileBase(platform, edition, table)}.${extension}`;
 };
 
 export const wrapDetails = (options: {
@@ -266,9 +350,8 @@ export const wrapDetails = (options: {
     forcedSpineIn?: number;
 }): WrapDetails =>
 {
-    const base = findTable(options.platform, options.edition);
-    if(!base) { throw new Error(`No cover target for ${options.platform} ${options.edition}`); }
-    const table = mergeTable(base, options.cover, options.platform, options.edition);
+    const table = targetTable(options.cover, options.platform, options.edition);
+    if(!table) { throw new Error(`No cover target for ${options.platform} ${options.edition}`); }
     const saved = savedPaperOf(options);
     const paper = paperKey(saved.length > 0 ? saved : undefined, table);
     const forced = options.forcedSpineIn ?? forcedSpineOf(options.cover);

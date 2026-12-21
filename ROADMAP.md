@@ -57,6 +57,7 @@
 
 - One repository and one `.printconfig` format for the TypeScript package and the Python `bookpipe` package in `python/`: shared schema in `python/bookpipe/config/schema.json`, shared conformance fixtures in `fixtures/`, `formatVersion`/`version`, top-level `pdf`/`epub`/`reader` blocks with legacy `outputs.*` aliases, `source` content adapters, `languages` overlays, `injections` snippets and cross-runtime `hooks` selection.
 - Node CLI `pq-webprint` (`validate`, `plan [--json]`, `build [--out DIR] [--lang CODE] [--format pdf,epub,reader]`) and CI workflow for both suites; the release workflow also publishes `bookpipe` to PyPI when a `PYPI_TOKEN` secret exists.
+- Chapter controls: per-chapter `numbered`, `heading` and `layout: "centered"` (PDF page-centered content and EPUB centered blocks), plus `titlePage.lines` template lines for PDF and EPUB title pages.
 - `.printconfig`/`.webprintconfig` JSON format: metadata, chapters (files or inline), shared style/features, per-format `outputs`, `strings`, `locales`, `include`/`extends` inheritance with deep merge, locale chapter overlays, template interpolation and cycle errors.
 - JS hook modules (`beforeBuild`, `transformChapter`, `afterPdfPage`, `beforeEpub`) loaded in the browser or dynamically in Node; Node entry `@pandaqi/pq-webprint/config/node` loads configs, chapters, CSS, images and hooks from disk.
 - `buildBook` exports PDF, EPUB and reader output from one config; `outputs` selects formats. Token-based PDF flow renderer supports covers, TOC with leaders/links, outlines, header/footer, images and inline formatting.
@@ -65,10 +66,12 @@
 
 ### Covers and wraparounds
 
-- One declarative cover design works in TypeScript, its CLI, the browser editor and Python `bookpipe`: `front`, `back` and `spine` panels with layers, template tokens, fonts, assets, raw HTML escapes and per-platform `targets` for spine and bleed measurements.
+- One declarative cover design works in TypeScript, its CLI, the browser editor and Python `bookpipe`: `front`, `back` and `spine` panels with layers, template tokens, fonts, assets, raw HTML escapes and `targets` for spine and bleed measurements. `cover.platforms` and `cover.editions` are config lists; built-in targets cover KDP paperback/hardcover and D2D paperback, and new platforms or editions are added through target overrides with optional `fileName`/`fileKey` overrides. Python `spec.py` and TS `geometry.ts` share the same rules.
 - Optional `.coverconfig`, `.wrapconfig` and `.storeconfig` sidecars load beside a normal `.printconfig`, with relative asset paths resolved from the sidecar.
-- TS CLI `pq-webprint cover <config>` and editor Cover/Wrap tabs export fronts and KDP/D2D paperback and hardcover wraps.
-- Chapter Markdown frontmatter is stripped from output, exposed as `params`, and can render metadata lines through `content.chapterMeta`.
+- TS CLI `pq-webprint cover <config>` and editor Cover/Wrap tabs preview and export config-driven fronts and wraparound PDFs; Wrap downloads every configured target PDF. Default outputs stay next to the book config (`deliverables/<id>/<lang>/` in Python, `--out deliverables` in TS), with JPG/WebP fronts and wrap PDFs only unless `lossless` is requested.
+- `pdf.fonts` and `epub.fonts` configure plain-theme fonts (PDF embeds and uses them, EPUB optionally embeds them).
+- Chapter Markdown frontmatter is stripped from output, exposed as `params`, and can render metadata lines through `content.chapterMeta`. A chapter title in frontmatter and/or a leading Markdown heading is recognized once; duplicate leading headings are removed automatically.
+- A shared cover parity fixture (`fixtures/cover/parity.printconfig`, `tests/shared/cover-parity.test.ts`) compiles the same config in TypeScript and Python and compares normalized front/wrap SVGs, geometry and wrap PDF page boxes.
 
 ### Markup helpers
 

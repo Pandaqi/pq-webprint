@@ -45,27 +45,27 @@ def output_root(loaded) -> Path:
     return loaded.resolve("deliverables")
 
 
+def wrap_entries(loaded) -> list[dict]:
+    from .cover import spec
+    cover = loaded.data.get("cover") or {}
+    return spec.configured_wraps(cover)
+
+
+def wrap_output_names(loaded, lossless: bool = False) -> list[str]:
+    names: list[str] = []
+    for entry in wrap_entries(loaded):
+        names.append(f"{entry['file_key']}_pdf")
+        if lossless:
+            names.append(f"{entry['file_key']}_png")
+    return names
+
+
 def allowed_file_keys(loaded, lossless: bool = False) -> set[str]:
     """Manifest file keys that the current config asks the build to make."""
     keys = {"pdf", "epub", "cover_jpg", "cover_webp"}
     if lossless:
         keys |= {"cover_png", "cover_pdf"}
-    cover = loaded.data.get("cover") or {}
-    editions = cover.get("editions") or []
-    platforms = cover.get("platforms") or []
-    if "paperback" in editions:
-        if "kdp" in platforms:
-            keys.add("paperback_wraparound_pdf")
-            if lossless:
-                keys.add("paperback_wraparound_png")
-        if "d2d" in platforms:
-            keys.add("d2d_paperback_wraparound_pdf")
-            if lossless:
-                keys.add("d2d_paperback_wraparound_png")
-    if "hardcover" in editions and "kdp" in platforms:
-        keys.add("hardcover_wraparound_pdf")
-        if lossless:
-            keys.add("hardcover_wraparound_png")
+    keys.update(wrap_output_names(loaded, lossless))
     return keys
 
 
@@ -160,20 +160,18 @@ def language_slug(loaded, lang: str) -> str:
 
 def file_names(loaded, lang: str) -> dict[str, str]:
     slug = language_slug(loaded, lang)
-    return {
+    names = {
         "pdf": f"{slug}-{lang}.pdf",
         "epub": f"{slug}-{lang}.epub",
         "cover_jpg": "cover.jpg",
         "cover_png": "cover.png",
         "cover_pdf": "cover.pdf",
         "cover_webp": "cover.webp",
-        "paperback_wraparound_pdf": "paperback-wraparound.pdf",
-        "hardcover_wraparound_pdf": "hardcover-wraparound.pdf",
-        "d2d_paperback_wraparound_pdf": "paperback-wraparound-d2d.pdf",
-        "paperback_wraparound_png": "paperback-wraparound.png",
-        "hardcover_wraparound_png": "hardcover-wraparound.png",
-        "d2d_paperback_wraparound_png": "paperback-wraparound-d2d.png",
     }
+    for entry in wrap_entries(loaded):
+        names[f"{entry['file_key']}_pdf"] = entry["pdf_name"]
+        names[f"{entry['file_key']}_png"] = entry["png_name"]
+    return names
 
 
 def merge_manifest_entry(

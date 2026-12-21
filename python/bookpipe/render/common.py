@@ -25,6 +25,60 @@ def fail(message: str) -> "NoReturn":
     raise BuildError(message)
 
 
+TEMPLATE_TOKEN = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}")
+
+
+def _template_value(values: dict, key: str) -> str:
+    current = values
+    for part in key.split("."):
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        else:
+            return ""
+    return "" if current is None else str(current)
+
+
+def render_template(text: str, values: dict) -> str:
+    return TEMPLATE_TOKEN.sub(lambda match: _template_value(values, match.group(1)), str(text))
+
+
+def title_page_lines(loaded, model, config: dict | None) -> list[str]:
+    block = (config or {}).get("titlePage")
+    if not isinstance(block, dict):
+        return []
+    raw_lines = block.get("lines")
+    if not isinstance(raw_lines, list):
+        return []
+    metadata = loaded.data.get("metadata") if isinstance(loaded.data.get("metadata"), dict) else {}
+    source = loaded.data.get("source") if isinstance(loaded.data.get("source"), dict) else {}
+    strings = loaded.data.get("strings") if isinstance(loaded.data.get("strings"), dict) else {}
+    series_number = model.series_number if model.series_number is not None else model.number
+    values = {
+        "title": model.title,
+        "subtitle": model.subtitle,
+        "author": model.author,
+        "series": model.series_title,
+        "seriesTitle": model.series_title,
+        "seriesNumber": series_number,
+        "series_number": series_number,
+        "number": model.number,
+        "cycle": model.cycle,
+        "lang": model.lang,
+        "language": model.lang,
+        "metadata": metadata,
+        "source": source,
+        "strings": strings,
+    }
+    lines: list[str] = []
+    for line in raw_lines:
+        if not isinstance(line, str):
+            continue
+        text = render_template(line, values).strip()
+        if text:
+            lines.append(text)
+    return lines
+
+
 def chrome_path() -> str:
     configured = os.environ.get("CHROME_PATH") or CHROME_DEFAULT
     if not Path(configured).exists():
@@ -95,6 +149,73 @@ def webp_to_png(chrome: str, work: Path, source: Path, target: Path, size: int =
         encoding="utf-8",
     )
     screenshot(chrome, work, page, target, 256, 256, transparent=True)
+
+
+def font_format(path) -> str:
+    lower = str(path).lower().split("?")[0]
+    if lower.endswith(".otf"):
+        return "opentype"
+    if lower.endswith(".woff2"):
+        return "woff2"
+    if lower.endswith(".woff"):
+        return "woff"
+    return "truetype"
+
+
+def font_families(config: dict | None) -> tuple[str, str]:
+    fonts = (config or {}).get("fonts") or {}
+    family = str(fonts.get("bodyFamily") or "Bookpipe Serif")
+    display = str(fonts.get("displayFamily") or family)
+    return family, display
+
+
+def font_face_css(path, family: str, weight: str, style: str, prefix: str) -> str:
+    return (
+        f'@font-face {{ font-family: "{family}"; '
+        f'src: url("{prefix}{Path(path).name}") format("{font_format(path)}"); '
+        f"font-weight: {weight}; font-style: {style}; font-display: swap; }}"
+    )
+
+
+def normalize_heading_text(text: str) -> str:
+    plain = re.sub(r"<[^>]+>", " ", html.unescape(str(text or "")))
+    plain = re.sub(r"[*_`~]+", "", plain)
+    return re.sub(r"\s+", " ", plain).strip().casefold()
+
+
+HTML_LEADING_HEADING = re.compile(r"^\s*<h([1-2])\b[^>]*>(.*?)</h\1>\s*", re.S | re.I)
+MARKDOWN_HEADING_LINE = re.compile(r"^\s*#{1,2}\s+(.+?)\s*#*\s*$")
+HTML_HEADING_LINE = re.compile(r"^\s*<h([1-2])\b[^>]*>(.*?)</h\1>\s*$", re.I | re.S)
+
+
+def strip_duplicate_heading_html(markup: str, title: str) -> str:
+    match = HTML_LEADING_HEADING.match(markup or "")
+    if match and normalize_heading_text(match.group(2)) == normalize_heading_text(title):
+        return markup[match.end():]
+    return markup
+
+
+def strip_duplicate_heading_markdown(text: str, title: str) -> str:
+    lines = (text or "").splitlines()
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        candidate = None
+        md_match = MARKDOWN_HEADING_LINE.match(line)
+        if md_match:
+            candidate = md_match.group(1)
+        else:
+            html_match = HTML_HEADING_LINE.match(line)
+            if html_match:
+                candidate = html_match.group(2)
+        if candidate is not None and normalize_heading_text(candidate) == normalize_heading_text(title):
+            remaining = lines[index + 1:]
+            while remaining and not remaining[0].strip():
+                remaining = remaining[1:]
+            prefix = lines[:index]
+            return "\n".join(prefix + remaining)
+        break
+    return text
 
 
 def prepare_body(body: str, scene_breaks: bool = True) -> str:

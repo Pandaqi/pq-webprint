@@ -152,6 +152,29 @@ test("string chapter entries and locale title precedence work", async () =>
     expect(resolved.chapters[0].title).toBe("Language Chapter");
 });
 
+test("markdown chapter titles in frontmatter and H1 are picked up once", async () =>
+{
+    const resolved = await bookConfig.resolveBook({
+        config: {
+            formatVersion: 1,
+            metadata: { title: "Dedup Book", language: "en" },
+            content: {
+                chapters: [
+                    { markdown: "---\ntitle: Duplicate Title\n---\n\n# Duplicate Title\n\nBody one." },
+                    { markdown: "---\ntitle: Frontmatter Only\n---\n\nBody two." },
+                    { markdown: "# Heading Only\n\nBody three." },
+                ],
+            },
+        },
+        locale: "en",
+    });
+    expect(resolved.chapters.map((chapter) => chapter.title)).toEqual(["Duplicate Title", "Frontmatter Only", "Heading Only"]);
+    expect((resolved.chapters[0].html.match(/<h1\b/gi) ?? []).length).toBe(1);
+    expect(resolved.chapters[0].html).toContain("Duplicate Title");
+    expect(resolved.chapters[1].html).toContain("Body two.");
+    expect(resolved.chapters[2].html).toContain("Heading Only");
+});
+
 test("string chapter entries validate and build from disk", async () =>
 {
     expect(bookConfig.validatePrintConfig(JSON.parse('{"metadata":{"title":"Strings"},"content":{"chapters":["one.md"]}}'))).toEqual([]);

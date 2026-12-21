@@ -41,6 +41,24 @@ def split_frontmatter(text: str) -> tuple[dict[str, str], str]:
     return {}, text
 
 
+def _bool_option(entry: dict, params: dict, key: str, default: bool) -> bool:
+    value = entry.get(key, params.get(key, default))
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        return value.strip().lower() not in ("false", "no", "0", "off")
+    return default
+
+
+def _layout_option(entry: dict, params: dict) -> str:
+    value = str(entry.get("layout", params.get("layout", "default")) or "default").strip().lower()
+    if value in ("centered", "center"):
+        return "centered"
+    return "default"
+
+
 MD_IMAGE = re.compile(r"(!\[[^\]]*\]\()([^)\s]+)(\))")
 HTML_IMAGE = re.compile(r"(<img\b[^>]*?\bsrc=[\"'])([^\"']+)([\"'])", re.I)
 
@@ -153,6 +171,29 @@ def _format_of(entry: dict, path: Path | None) -> str:
     return "markdown"
 
 
+def _normalize_heading(text: str) -> str:
+    plain = re.sub(r"<[^>]+>", " ", html.unescape(str(text or "")))
+    plain = re.sub(r"[*_`~]+", "", plain)
+    return re.sub(r"\s+", " ", plain).strip().casefold()
+
+
+def _strip_leading_heading(body: str, title: str, fmt: str) -> str:
+    if fmt == "markdown":
+        match = re.match(
+            r"^\s*(?:#{1,2}\s+(.+?)\s*#*|<h([1-2])\b[^>]*>(.*?)</h\2>)\s*(?:\n|$)",
+            body, re.I | re.S,
+        )
+        if match:
+            candidate = match.group(1) or match.group(2) or match.group(3) or ""
+            if _normalize_heading(candidate) == _normalize_heading(title):
+                return body[match.end():].lstrip("\n")
+    elif fmt == "html":
+        match = re.match(r"^\s*<h([1-2])\b[^>]*>(.*?)</h\1>\s*", body, re.I | re.S)
+        if match and _normalize_heading(match.group(2)) == _normalize_heading(title):
+            return body[match.end():].lstrip()
+    return body
+
+
 def _overlay_chapters(base: list, overlay: list) -> list:
     """Merge locale chapter overrides by id, then by position (like the web pipeline)."""
     result = copy.deepcopy(base)
@@ -246,7 +287,15 @@ class ContentAdapter:
         if not title:
             title = f"{part_title} {index + 1}".strip() if part_title else f"Chapter {index + 1}"
         sources = ([path] if path is not None else []) + images
-        return {"title": title, "body": body.strip(), "id": entry.get("id"), "part": entry.get("part"), "params": params}, sources
+        options = {
+            "numbered": _bool_option(entry, params, "numbered", True),
+            "heading": _bool_option(entry, params, "heading", True),
+            "layout": _layout_option(entry, params),
+        }
+        return {
+            "title": title, "body": body.strip(), "id": entry.get("id"), "part": entry.get("part"),
+            "params": params, "format": fmt, **options,
+        }, sources
 
     def _locale_meta(self, loaded, lang: str) -> dict:
         locale_block = _locale_block(loaded, lang)
@@ -275,9 +324,9 @@ class ContentAdapter:
             if not groups or groups[-1][0] != part_key:
                 groups.append((part_key, []))
             entry, sources = self._read_entry(raw, index, part_key)
+            body = _strip_leading_heading(entry["body"], entry["title"], entry.get("format", "markdown"))
             meta_html = chapter_meta_html(meta_rules, entry.get("params") or {})
-            if meta_html:
-                entry["body"] = meta_html + "\n\n" + entry["body"]
+            entry["body"] = meta_html + "\n\n" + body if meta_html else body
             source_paths.extend(sources)
             groups[-1][1].append(entry)
 
@@ -287,9 +336,22 @@ class ContentAdapter:
             part = Part(id=part_id, title=part_title)
             if not part_title and len(groups) == 1:
                 part.extra["unnamed_part"] = True
+            display_number = 0
             for number, entry in enumerate(entries, start=1):
+                numbered = bool(entry.get("numbered", True))
+                if numbered:
+                    display_number += 1
                 part.chapters.append(
-                    Chapter(number=number, title=entry["title"], body=entry["body"], params=entry.get("params") or {})
+                    Chapter(
+                        number=number,
+                        title=entry["title"],
+                        body=entry["body"],
+                        params=entry.get("params") or {},
+                        numbered=numbered,
+                        display_number=display_number if numbered else None,
+                        heading=bool(entry.get("heading", True)),
+                        layout=str(entry.get("layout") or "default"),
+                    )
                 )
             parts.append(part)
 

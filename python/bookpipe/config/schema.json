@@ -217,6 +217,18 @@
         }
       }
     },
+    "titlePage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "chapter": {
       "oneOf": [
         {
@@ -236,6 +248,18 @@
             },
             "title": {
               "type": "string"
+            },
+            "numbered": {
+              "type": "boolean"
+            },
+            "heading": {
+              "type": "boolean"
+            },
+            "layout": {
+              "enum": [
+                "default",
+                "centered"
+              ]
             },
             "format": {
               "enum": [
@@ -607,7 +631,7 @@
     },
     "print": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "trimSize": {
           "type": "string"
@@ -871,6 +895,9 @@
             "$ref": "#/$defs/frontMatterItem"
           }
         },
+        "titlePage": {
+          "$ref": "#/$defs/titlePage"
+        },
         "runningHeaders": {
           "type": "object",
           "additionalProperties": false,
@@ -1035,6 +1062,9 @@
             "$ref": "#/$defs/frontMatterItem"
           }
         },
+        "titlePage": {
+          "$ref": "#/$defs/titlePage"
+        },
         "toc": {
           "type": "object",
           "additionalProperties": false,
@@ -1103,21 +1133,18 @@
         "editions": {
           "type": "array",
           "items": {
-            "enum": [
-              "front",
-              "paperback",
-              "hardcover"
-            ]
-          }
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
         },
         "platforms": {
           "type": "array",
           "items": {
-            "enum": [
-              "kdp",
-              "d2d"
-            ]
-          }
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
         },
         "variant": {
           "type": "string"
@@ -1128,11 +1155,7 @@
           "maximum": 1
         },
         "paper": {
-          "enum": [
-            "white",
-            "cream",
-            "groundwood"
-          ]
+          "type": "string"
         },
         "pages": {
           "type": "integer",
@@ -1215,6 +1238,9 @@
         },
         "target": {
           "type": "object"
+        },
+        "storePaperKey": {
+          "type": "string"
         }
       }
     },

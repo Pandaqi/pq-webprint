@@ -1,5 +1,5 @@
 import { coverDpi, parseTrim, pixelSize, wrapDetails, type PanelFrame, type TrimSize } from "./geometry";
-import { bytesToDataUrl, readImageSize } from "./image";
+import { bytesToDataUrl, readFontCapRatio, readImageSize } from "./image";
 import { escapeXml, buildSvgGradient } from "./scene-text";
 import { foreignObjectMarkup, htmlTemplateContext, renderElement, type RenderState } from "./scene-layers";
 import { asRecord, boolField, buildCoverContext, numField, pickField, readField, renderTemplate, resolveLayerFields, strField } from "./template";
@@ -131,6 +131,8 @@ const parseFontEntry = (name: string, value: CoverValue | undefined): { ref: str
     };
 };
 
+const FONT_MIMES: Record<string, string> = { opentype: "font/otf", woff2: "font/woff2", woff: "font/woff", truetype: "font/ttf" };
+
 const loadFonts = async (cover: CoverConfig, loadBytes: LoadBytes): Promise<Record<string, FontInfo>> =>
 {
     const result: Record<string, FontInfo> = {};
@@ -144,9 +146,10 @@ const loadFonts = async (cover: CoverConfig, loadBytes: LoadBytes): Promise<Reco
             if(!entry) { continue; }
             const bytes = await loadBytes(entry.ref);
             const format = entry.format || fontFormatOf(entry.ref);
-            const dataUrl = bytesToDataUrl(bytes, `font/${format}`);
+            const dataUrl = bytesToDataUrl(bytes, FONT_MIMES[format] ?? "font/ttf");
             if(!dataUrl) { throw new Error(`Could not load cover font '${name}': ${entry.ref}`); }
-            result[name] = { family: entry.family, ref: entry.ref, weight: entry.weight, style: entry.style, format, dataUrl };
+            result[name] = { family: entry.family, ref: entry.ref, weight: entry.weight, style: entry.style, format, dataUrl,
+                capRatio: readFontCapRatio(bytes) };
         }
     }
     return result;

@@ -25,6 +25,7 @@ from pathlib import Path
 from ..config.defaults import deep_merge
 from ..errors import ConfigError
 from .base import BookModel, Chapter, Part
+from .content import _bool_option as _option_bool, _layout_option as _option_layout
 
 
 def split_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -76,6 +77,7 @@ class MarkdownAdapter:
         chapters_spec = part_spec.get("chapters") or []
         chapters: list[Chapter] = []
         sources: list[Path] = []
+        display_number = 0
         for number, item in enumerate(chapters_spec, start=1):
             if isinstance(item, str):
                 item = {"file": item}
@@ -86,12 +88,19 @@ class MarkdownAdapter:
             title_fallback = item.get("title") or f"Chapter {number}"
             read_title, body = self._read_file(path, title_fallback)
             meta, _body = split_frontmatter(path.read_text(encoding="utf-8"))
+            numbered = _option_bool(item, meta, "numbered", True)
+            if numbered:
+                display_number += 1
             chapters.append(Chapter(
                 number=int(item.get("number") or number),
                 title=item.get("title") or read_title,
                 body=body,
                 source=path,
                 params=meta,
+                numbered=numbered,
+                display_number=display_number if numbered else None,
+                heading=_option_bool(item, meta, "heading", True),
+                layout=_option_layout(item, meta),
             ))
             sources.append(path)
         if not chapters:

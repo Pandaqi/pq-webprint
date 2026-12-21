@@ -8,7 +8,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from ..artifacts import allowed_file_keys, bundle_dir, file_sha256, language_slug, read_json, read_manifest
+from ..artifacts import allowed_file_keys, bundle_dir, file_sha256, language_slug, read_json, read_manifest, wrap_entries
 from ..config.defaults import deep_merge
 from ..errors import BuildError
 from . import pricing
@@ -17,9 +17,6 @@ FILE_KEYS = {
     "interior_pdf": "pdf",
     "epub": "epub",
     "cover_jpg": "cover_jpg",
-    "paperback_wraparound_pdf": "paperback_wraparound_pdf",
-    "d2d_paperback_wraparound_pdf": "d2d_paperback_wraparound_pdf",
-    "hardcover_wraparound_pdf": "hardcover_wraparound_pdf",
 }
 
 DEFAULT_PRINT = {
@@ -90,7 +87,14 @@ def _manifest_files(loaded, bundle_path: Path, manifest: dict, lang: str) -> tup
     allowed = allowed_file_keys(loaded)
     files: dict[str, str] = {}
     missing: list[str] = []
-    for name, key in FILE_KEYS.items():
+    keys = list(FILE_KEYS.items())
+    seen = {key for _name, key in keys}
+    for entry in wrap_entries(loaded):
+        key = f"{entry['file_key']}_pdf"
+        if key not in seen:
+            seen.add(key)
+            keys.append((key, key))
+    for name, key in keys:
         value = stored.get(key) or ""
         if value and (bundle_path / value).is_file():
             files[name] = value
@@ -181,12 +185,8 @@ def build_listing(
         stored = (manifest.get("languages") or {}).get(lang) or {}
         files, file_missing = _manifest_files(loaded, bundle_path, manifest, lang)
         has_interior = bool(files.get("interior_pdf") or files.get("epub"))
-        has_cover = bool(
-            files.get("cover_jpg")
-            or files.get("paperback_wraparound_pdf")
-            or files.get("d2d_paperback_wraparound_pdf")
-            or files.get("hardcover_wraparound_pdf")
-        )
+        wrap_keys = {f"{entry['file_key']}_pdf" for entry in wrap_entries(loaded)}
+        has_cover = bool(files.get("cover_jpg") or any(files.get(key) for key in wrap_keys))
         if not has_interior or not has_cover:
             skipped.append({
                 "language": lang,

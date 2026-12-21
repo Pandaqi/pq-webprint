@@ -1,0 +1,205 @@
+{
+  "formatVersion": 1,
+  "id": "parity",
+  "metadata": {
+    "title": "Parity & <Book>",
+    "subtitle": "A <Test> & Proof",
+    "author": "Pandaqi",
+    "language": "en",
+    "description": "Back \"text\" & <more>."
+  },
+  "source": {
+    "adapter": "content",
+    "series": "Tales",
+    "seriesNumber": 2
+  },
+  "content": {
+    "chapters": [
+      {
+        "markdown": "# One\n\nText."
+      }
+    ]
+  },
+  "pdf": {
+    "trim": "5.5x8.5in"
+  },
+  "cover": {
+    "dpi": 120,
+    "trim": "6x9in",
+    "pages": 100,
+    "editions": ["front", "paperback", "hardcover", "special"],
+    "platforms": ["kdp", "d2d", "storex"],
+    "blurb": "Back \"text\" & <more>.",
+    "vars": {
+      "tagline": "Small & <Caps>",
+      "frameY": 0.42
+    },
+    "fonts": {
+      "heading": {
+        "path": "fonts/demo.ttf",
+        "family": "Demo Display",
+        "weight": "700",
+        "style": "normal"
+      },
+      "body": {
+        "path": "fonts/demo.ttf",
+        "family": "Demo Body",
+        "weight": "400",
+        "style": "normal"
+      }
+    },
+    "assets": {
+      "painting": "assets/painting.webp",
+      "mark": "assets/mark.png"
+    },
+    "front": {
+      "background": "#102030",
+      "layers": [
+        {
+          "type": "rect",
+          "x": 0.05,
+          "y": 0.05,
+          "w": 0.9,
+          "h": 0.9,
+          "fill": "#ffffff",
+          "opacity": 0.2
+        },
+        {
+          "type": "image",
+          "image": "painting",
+          "x": 0.5,
+          "y": 0.62,
+          "w": 0.7,
+          "h": 0.35,
+          "fit": "cover"
+        },
+        {
+          "type": "text",
+          "text": "{{title}}",
+          "font": "heading",
+          "x": 0.5,
+          "y": 0.22,
+          "size": 56,
+          "fill": "#ffeecc",
+          "align": "center",
+          "wrap": true,
+          "w": 0.8,
+          "h": 0.2
+        },
+        {
+          "type": "text",
+          "text": "{{tagline}}",
+          "font": "body",
+          "x": 0.5,
+          "y": 0.86,
+          "size": 26,
+          "fill": "#ffffff",
+          "align": "center",
+          "smallCaps": {
+            "scale": 1.15
+          }
+        }
+      ]
+    },
+    "back": {
+      "background": "#203040",
+      "layers": [
+        {
+          "type": "image",
+          "image": "mark",
+          "x": 0.5,
+          "y": 0.16,
+          "w": 0.2,
+          "h": 0.15,
+          "fit": "contain"
+        },
+        {
+          "type": "text",
+          "text": "{{blurb}}",
+          "font": "body",
+          "x": 0.5,
+          "y": 0.55,
+          "size": 24,
+          "fill": "#ffffff",
+          "wrap": true,
+          "w": 0.76,
+          "h": 0.5,
+          "align": "left",
+          "lineHeight": 1.3
+        }
+      ]
+    },
+    "spine": {
+      "background": "#302010",
+      "layers": [
+        {
+          "type": "text",
+          "text": "{{title}}",
+          "font": "heading",
+          "x": 0.5,
+          "y": 0.5,
+          "size": 28,
+          "fill": "#ffeecc",
+          "rotate": 90,
+          "align": "center"
+        }
+      ]
+    },
+    "targets": {
+      "kdp": {
+        "paperback": {
+          "spinePerPage": {
+            "white": 0.0022,
+            "cream": 0.0026,
+            "groundwood": 0.0024
+          },
+          "spineExtra": 0.04,
+          "bleedX": 0.15,
+          "bleedY": 0.12,
+          "defaultPaper": "cream",
+          "fileName": "proof/kdp-paperback-wrap.pdf",
+          "fileKey": "kdp_pb_proof"
+        },
+        "hardcover": {
+          "spinePerPage": 0.0023,
+          "spineExtra": 0.2,
+          "bleedX": 0.7,
+          "bleedY": 0.6,
+          "defaultPaper": "white"
+        }
+      },
+      "d2d": {
+        "paperback": {
+          "spineExtra": 0.03,
+          "defaultPaper": "white"
+        }
+      },
+      "storex": {
+        "special": {
+          "spinePerPage": {
+            "cream": 0.0028
+          },
+          "spineExtra": 0.1,
+          "bleedX": 0.2,
+          "bleedY": 0.15,
+          "minPages": 20,
+          "maxPages": {
+            "cream": 900
+          },
+          "spineTextMinPages": 50,
+          "papers": ["cream"],
+          "defaultPaper": "cream",
+          "safe": 0.3,
+          "barcode": {
+            "width": 1.5,
+            "height": 1,
+            "fromBottom": 0.2,
+            "fromTrimRight": 0.2
+          },
+          "fileName": "store-proof-special",
+          "fileKey": "store_proof_special"
+        }
+      }
+    }
+  }
+}

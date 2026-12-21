@@ -104,13 +104,27 @@ export const createPreviewController = (): PreviewController =>
     const showCover = (result: BookBuildResult): void =>
     {
         const preview = result.coverPreview;
-        if(!preview || preview.items.length === 0)
+        if(!preview)
         {
             showOverlay("Cover output was not built. Add a cover block or cover sidecar to the config.", "error");
             return;
         }
+        const warnings = preview.warnings ?? [];
+        if(preview.items.length === 0)
+        {
+            const message = warnings.length > 0 ? warnings.join("\n") : "Cover output was not built. Add a cover block or cover sidecar to the config.";
+            showOverlay(message, "error");
+            return;
+        }
         const list = document.createElement("div");
         list.className = "preview-cover-list";
+        if(warnings.length > 0)
+        {
+            const note = document.createElement("div");
+            note.className = "preview-cover-warnings";
+            note.textContent = warnings.join(" ");
+            list.append(note);
+        }
         for(const item of preview.items)
         {
             const figure = document.createElement("figure");

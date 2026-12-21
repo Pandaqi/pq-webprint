@@ -53,7 +53,7 @@ const resolveFontStyle = (raw: unknown, fallback: string): string =>
     return typeof raw === "string" ? raw : fallback;
 };
 
-const fontInfoFor = (context: LayerContext, layer: object): { family: string; weight: string; style: string } =>
+const fontInfoFor = (context: LayerContext, layer: object): { family: string; weight: string; style: string; capRatio: number } =>
 {
     const raw = pickField(layer, ["font", "fontFamily", "font_family"]);
     const name = typeof raw === "string" && raw.length > 0 ? raw : "Karla";
@@ -65,7 +65,8 @@ const fontInfoFor = (context: LayerContext, layer: object): { family: string; we
     const styleRaw = pickField(layer, ["fontStyle", "font_style"]);
     const italic = boolField(layer, ["italic"], false);
     const style = italic ? "italic" : resolveFontStyle(styleRaw, fallbackStyle);
-    return { family, weight: weightRaw !== undefined ? String(weightRaw) : fallbackWeight, style };
+    const capRatio = font ? font.capRatio : 0.7;
+    return { family, weight: weightRaw !== undefined ? String(weightRaw) : fallbackWeight, style, capRatio };
 };
 
 const rotationTransform = (layer: object, frame: PanelFrame): string | undefined =>
@@ -202,6 +203,13 @@ const lineSvg = (options: {
     return `<text ${attrs.join(" ")}>${inner}</text>`;
 };
 
+const centeredCapFactor = (line: string, smallCapsScale: number | undefined): number =>
+{
+    if(smallCapsScale === undefined) { return 1; }
+    if(!/\p{Ll}/u.test(line)) { return 1; }
+    return /\p{Lu}/u.test(line) ? Math.max(1, smallCapsScale) : smallCapsScale;
+};
+
 const smallCapsOption = (layer: object): number | undefined =>
 {
     const raw = pickField(layer, ["smallCaps", "small_caps"]);
@@ -298,9 +306,10 @@ const renderSvgText = (input: TextLayerContext, text: string): string =>
     for(let index = 0; index < lines.length; index++)
     {
         const line = lines[index];
+        const capFactor = centered ? centeredCapFactor(line.text, smallCapsScale) : 1;
         body.push(lineSvg({
-            line: line.text, x: point.x, y: centered ? point.y : top + cursor,
-            baseline: centered ? "central" : "text-before-edge",
+            line: line.text, x: point.x, y: centered ? point.y + size * font.capRatio * capFactor * 0.5 : top + cursor,
+            baseline: centered ? "alphabetic" : "text-before-edge",
             anchor, smallCapsScale, gradientId: gradient.colors.length > 0 ? `${prefix}-grad-${index}` : undefined,
         }));
         if(gradient.colors.length > 0)

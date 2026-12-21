@@ -13,10 +13,17 @@ class Chapter:
     body: str
     source: Path | None = None
     params: dict = field(default_factory=dict)
+    numbered: bool = True
+    display_number: int | None = None
+    heading: bool = True
+    layout: str = "default"
 
     @property
     def label(self) -> str:
-        return f"{self.number}. {self.title}"
+        if not self.numbered:
+            return self.title
+        number = self.display_number if self.display_number is not None else self.number
+        return f"{number}. {self.title}"
 
 
 @dataclass

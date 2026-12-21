@@ -12,6 +12,7 @@ from bookpipe.config.loader import load_config
 from bookpipe.config.validate import validate_config
 from bookpipe.errors import ConfigError
 from bookpipe.plugins import load_adapter
+from bookpipe.render import common, epub
 from bookpipe.runner import build_book
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
@@ -184,6 +185,115 @@ class UnifiedConfigTests(unittest.TestCase):
             with self.assertRaises(ConfigError) as caught:
                 load_config(root / "a.printconfig")
             self.assertIn("inheritance cycle", str(caught.exception))
+
+    def test_markdown_frontmatter_and_heading_titles_render_once(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "book.printconfig").write_text(
+                json.dumps({
+                    "formatVersion": 1,
+                    "metadata": {"title": "Dedup Book", "language": "en"},
+                    "content": {"chapters": [
+                        {"markdown": "---\ntitle: Duplicate Title\n---\n\n# Duplicate Title\n\nBody one."},
+                        {"markdown": "---\ntitle: Frontmatter Only\n---\n\nBody two."},
+                        {"markdown": "# Heading Only\n\nBody three."},
+                    ]},
+                }),
+                encoding="utf-8",
+            )
+            loaded = load_config(root / "book.printconfig")
+            model = load_adapter(loaded).load_book(loaded, "en")
+            titles = [chapter.title for part in model.parts for chapter in part.chapters]
+            self.assertEqual(titles, ["Duplicate Title", "Frontmatter Only", "Heading Only"])
+            markdown = epub.make_epub_markdown(
+                loaded, "plain", model, {}, root, False,
+                {"frontMatter": [], "chapterDividers": False, "sceneBreaks": False, "poems": False},
+            )
+            self.assertEqual(markdown.count("Duplicate Title"), 1)
+            self.assertIn("## 1. Duplicate Title", markdown)
+            self.assertIn("Body one.", markdown)
+            self.assertEqual(markdown.count("Frontmatter Only"), 1)
+            self.assertIn("## 2. Frontmatter Only", markdown)
+            self.assertIn("## 3. Heading Only", markdown)
+            self.assertEqual(markdown.count("Heading Only"), 1)
+            self.assertEqual(common.strip_duplicate_heading_markdown("# One\n\nBody", "One"), "Body")
+            self.assertEqual(common.strip_duplicate_heading_html("<h1>One</h1>\n<p>Body</p>", "One"), "<p>Body</p>")
+            self.assertEqual(common.strip_duplicate_heading_html("<h1>Other</h1><p>Body</p>", "One"), "<h1>Other</h1><p>Body</p>")
+
+    def test_chapter_numbering_heading_layout_and_title_page_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "book.printconfig").write_text(
+                json.dumps({
+                    "formatVersion": 1,
+                    "metadata": {"title": "Options", "language": "en"},
+                    "source": {"series": "Disks", "seriesNumber": 3},
+                    "pdf": {"titlePage": {"lines": ["The Handheld Disk", "Volume {{seriesNumber}}"]}},
+                    "epub": {"frontMatter": ["title"], "titlePage": {"lines": ["Series {{series}}", "{{metadata.title}} #{{source.seriesNumber}}"]}},
+                    "content": {"chapters": [
+                        {"markdown": "# Lesson\n\nCentered.", "numbered": False, "heading": False, "layout": "centered"},
+                        {"markdown": "# First\n\nStory."},
+                        {"markdown": "# Second\n\nStory."},
+                        {"markdown": "# Afterparty\n\nExtra.", "numbered": False},
+                    ]},
+                }),
+                encoding="utf-8",
+            )
+            loaded = load_config(root / "book.printconfig")
+            model = load_adapter(loaded).load_book(loaded, "en")
+            chapters = model.parts[0].chapters
+            self.assertEqual([chapter.label for chapter in chapters], ["Lesson", "1. First", "2. Second", "Afterparty"])
+            self.assertEqual([chapter.number for chapter in chapters], [1, 2, 3, 4])
+            self.assertEqual(chapters[0].layout, "centered")
+            self.assertFalse(chapters[0].heading)
+            self.assertEqual(common.title_page_lines(loaded, model, loaded.data["pdf"]), ["The Handheld Disk", "Volume 3"])
+            self.assertEqual(common.title_page_lines(loaded, model, loaded.data["epub"]), ["Series Disks", "Options #3"])
+            markdown = epub.make_epub_markdown(
+                loaded, "plain", model, {}, root, False,
+                {"frontMatter": ["title"], "titlePage": loaded.data["epub"]["titlePage"],
+                 "chapterDividers": False, "sceneBreaks": False, "poems": False},
+            )
+            self.assertIn("## Lesson {.hidden-heading}", markdown)
+            self.assertIn("## 1. First", markdown)
+            self.assertIn("## Afterparty", markdown)
+            self.assertIn("::: {.chapter-center}", markdown)
+            self.assertIn('class="title-lines"', markdown)
+            self.assertIn("Series Disks", markdown)
+            cleaned = epub._strip_section_hidden_class(
+                '<section id="lesson" class="level2 hidden-heading"><h2 class="hidden-heading">Lesson</h2></section>'
+            )
+            self.assertEqual(
+                cleaned,
+                '<section id="lesson" class="level2"><h2 class="hidden-heading">Lesson</h2></section>',
+            )
+
+    def test_chapter_meta_keeps_single_heading(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "book.printconfig").write_text(
+                json.dumps({
+                    "formatVersion": 1,
+                    "metadata": {"title": "Meta Book", "language": "en"},
+                    "content": {
+                        "chapterMeta": [{"param": "clix", "template": "(Clix: %key%)"}],
+                        "chapters": [
+                            {"markdown": "---\ntitle: First\nclix: \"1\"\n---\n# First\n\nBody."},
+                        ],
+                    },
+                }),
+                encoding="utf-8",
+            )
+            loaded = load_config(root / "book.printconfig")
+            model = load_adapter(loaded).load_book(loaded, "en")
+            body = model.parts[0].chapters[0].body
+            self.assertTrue(body.startswith('<p class="chapter-metadata">(Clix: 1)</p>'))
+            self.assertNotIn("# First", body)
+            markdown = epub.make_epub_markdown(
+                loaded, "plain", model, {}, root, False,
+                {"frontMatter": [], "chapterDividers": False, "sceneBreaks": False, "poems": False},
+            )
+            self.assertEqual(markdown.count("# First"), 0)
+            self.assertEqual(markdown.count("## 1. First"), 1)
 
     def test_canonical_config_builds_pdf_and_epub(self) -> None:
         loaded = load_config(FIXTURES / "canonical" / "book.printconfig")

@@ -1,5 +1,5 @@
 import { PdfDocument } from "../../../pdf/core/document";
-import { coverDpi, parseTrim, wrapDetails } from "./geometry";
+import { coverDpi, parseTrim, targetTable, wrapDetails, wrapFileName } from "./geometry";
 import { compileFrontScene, compileWrapScene, coverBlock, trimOf, type CompileSceneOptions } from "./scene";
 import { asRecord, boolField, numField, readField, strField } from "./template";
 import type { CoverBuildFile, CoverConfig, CoverRenderer, CoverScene, WrapDetails, WrapSceneResult } from "./types";
@@ -78,18 +78,11 @@ export const buildCoverFront = async (options: {
     return files;
 };
 
-const wrapFileName = (platform: string, edition: string, extension: string): string =>
-{
-    if(edition === "hardcover") { return `hardcover-wraparound.${extension}`; }
-    if(platform === "d2d") { return `paperback-wraparound-d2d.${extension}`; }
-    return `paperback-wraparound.${extension}`;
-};
-
 export const buildCoverWraps = async (options: CoverBuildOptions): Promise<{ wraps: WrapSceneResult[]; scenes: CoverScene[]; warnings: string[] }> =>
 {
     const cover: CoverConfig = coverBlock(options.config, options.cover);
-    const editions = coverEditions(cover, options.editions).filter((item) => item === "paperback" || item === "hardcover");
-    const platforms = coverPlatforms(cover, options.platforms).filter((item) => item === "kdp" || item === "d2d");
+    const editions = coverEditions(cover, options.editions).filter((item) => item !== "front");
+    const platforms = coverPlatforms(cover, options.platforms);
     const lossless = options.lossless ?? boolField(cover, ["lossless"], false);
     const pages = options.pages ?? numField(cover, ["pages"], 0);
     const warnings: string[] = [];
@@ -102,9 +95,10 @@ export const buildCoverWraps = async (options: CoverBuildOptions): Promise<{ wra
     {
         for(const edition of editions)
         {
-            if(platform === "d2d" && edition === "hardcover")
+            const table = targetTable(cover, platform, edition);
+            if(!table)
             {
-                warnings.push("Draft2Digital has no hardcover; skipping it.");
+                warnings.push(`No cover target for ${platform} ${edition}; skipping it.`);
                 continue;
             }
             const details: WrapDetails = wrapDetails({
@@ -116,9 +110,9 @@ export const buildCoverWraps = async (options: CoverBuildOptions): Promise<{ wra
             scenes.push(scene);
             const png = await options.renderer.render(scene.svg, scene.width, scene.height, "png");
             const files: CoverBuildFile[] = [
-                { name: wrapFileName(platform, edition, "pdf"), bytes: pngToPdf(png, details.widthIn, details.heightIn) },
+                { name: wrapFileName(platform, edition, "pdf", table), bytes: pngToPdf(png, details.widthIn, details.heightIn) },
             ];
-            if(lossless) { files.push({ name: wrapFileName(platform, edition, "png"), bytes: png }); }
+            if(lossless) { files.push({ name: wrapFileName(platform, edition, "png", table), bytes: png }); }
             wraps.push({ platform, edition, details, files });
         }
     }

@@ -106,7 +106,11 @@ const rewriteOutputRefs = (copy: Record<string, object>, baseUrl: string): void 
     for(const kind of ["pdf", "epub"])
     {
         const block = Reflect.get(outputs, kind);
-        if(isPlainObject(block)) { rewriteCssFiles(block, baseUrl); }
+        if(isPlainObject(block))
+        {
+            rewriteCssFiles(block, baseUrl);
+            rewriteAssetMap(block, "fonts", baseUrl);
+        }
     }
 };
 
@@ -201,6 +205,7 @@ const rewriteBlockCssRefs = (copy: Record<string, object>, baseUrl: string): voi
         const css = Reflect.get(block, "css");
         if(Array.isArray(css)) { Reflect.set(block, "css", css.map((item) => typeof item === "string" ? resolveUrlRef(item, baseUrl) : item)); }
         rewriteCssFiles(block, baseUrl);
+        rewriteAssetMap(block, "fonts", baseUrl);
     }
 };
 

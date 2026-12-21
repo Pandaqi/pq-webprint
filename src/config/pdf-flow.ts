@@ -423,6 +423,7 @@ const chapterBlocks = (chapter: ResolvedChapter): PdfBlock[] =>
     const blocks = parseChapterBlocks(chapter.html);
     const first = blocks[0];
     if(first && first.type === "heading") { return blocks; }
+    if(!chapter.heading) { return blocks; }
     return [{ type: "heading", level: 1, runs: [{ text: chapter.title }], text: chapter.title }, ...blocks];
 };
 export const embedImageBytes = async (doc: PdfDocument, bytes: Uint8Array): Promise<PdfImageHandle | null> =>

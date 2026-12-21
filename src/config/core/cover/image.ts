@@ -15,6 +15,32 @@ const matches = (bytes: Uint8Array, offset: number, text: string): boolean =>
     return true;
 };
 
+export const readFontCapRatio = (bytes: Uint8Array): number =>
+{
+    const fallback = 0.7;
+    if(bytes.length < 12) { return fallback; }
+    const count = readU16BE(bytes, 4);
+    let head = -1;
+    let os2 = -1;
+    for(let index = 0; index < count; index++)
+    {
+        const base = 12 + index * 16;
+        if(base + 16 > bytes.length) { break; }
+        const tag = String.fromCharCode(bytes[base], bytes[base + 1], bytes[base + 2], bytes[base + 3]);
+        const offset = ((bytes[base + 8] << 24) | (bytes[base + 9] << 16) | (bytes[base + 10] << 8) | bytes[base + 11]) >>> 0;
+        if(tag === "head") { head = offset; }
+        else if(tag === "OS/2") { os2 = offset; }
+    }
+    if(head < 0 || head + 20 > bytes.length) { return fallback; }
+    const units = readU16BE(bytes, head + 18);
+    if(!units) { return fallback; }
+    if(os2 < 0 || os2 + 90 > bytes.length) { return fallback; }
+    if(readU16BE(bytes, os2) < 2) { return fallback; }
+    let capHeight = readU16BE(bytes, os2 + 88);
+    if(capHeight >= 0x8000) { capHeight -= 0x10000; }
+    return capHeight > 0 ? capHeight / units : fallback;
+};
+
 export const mimeOfBytes = (bytes: Uint8Array): string | undefined =>
 {
     if(bytes.length >= 8 && bytes[0] === 0x89 && matches(bytes, 1, "PNG")) { return "image/png"; }

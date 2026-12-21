@@ -80,6 +80,15 @@ For the built-in Markdown adapter:
 Paths resolve from the config folder. A plugin adapter adds its own keys; the
 JSON Schema allows extra source keys (`additionalProperties: true`).
 
+Chapter entries accept optional `numbered` (default `true`), `heading` (default
+`true`) and `layout` (`default` or `centered`). Unnumbered chapters keep their
+internal ordinal but drop the `N. ` prefix from headings, TOC, navigation and
+running headers; numbered chapters count only numbered chapters. `heading: false`
+omits the chapter heading and divider (EPUB keeps a `.hidden-heading` so the
+chapter stays in navigation). `layout: centered` centers the chapter content
+vertically and horizontally on the PDF page and as a block in EPUB. The same
+options can be set in Markdown chapter frontmatter.
+
 The built-in `content` adapter reads `content` directly and is selected
 automatically when chapters exist. When `content` is empty, `source.parts` or
 `source.chapters` (strings or chapter objects) fill it, with `source.root`
@@ -115,6 +124,7 @@ currencies come from `stores.locales` in the project file or
 | `theme` | `plain` | Theme name from the project, or `plain`. |
 | `trim` | `5.5x8.5in` | Page trim: `5.5x8.5in`, `half-letter`, `6x9in`, `letter`, `a4`, `a5`. |
 | `frontMatter` | `["title", "copyright", "toc"]` | Ordered names or objects with `type`, `template`, `heading`, `image`, `class`. |
+| `titlePage` | none | `{ "lines": [...] }` template lines under the title page heading. Tokens: `title`, `subtitle`, `author`, `series`, `seriesNumber`, `number`, `cycle`, `lang`, `language`, `metadata.*`, `source.*`, `strings.*`. |
 | `runningHeaders` | `{ "enabled": true, "show": ["part", "chapter"], "outside": true }` | Running header switch and fields. |
 | `toc` | `{ "pageNumbers": true, "icons": false }` | Contents page switches. |
 | `pageNumbers` | `true` | Page numbers. |
@@ -134,6 +144,7 @@ currencies come from `stores.locales` in the project file or
 | --- | --- | --- |
 | `theme` | `plain` | Theme name, or `plain`. |
 | `frontMatter` | `["title", "copyright"]` | Front matter names or objects. |
+| `titlePage` | none | `{ "lines": [...] }` template lines under the title page heading (same tokens as PDF). |
 | `toc` | `{ "depth": 2, "visible": true }` | Navigation depth and contents visibility. |
 | `cover` | `true` | Embed the cover image. |
 | `embedFonts` | `false` | Embed configured fonts. |
@@ -147,21 +158,29 @@ currencies come from `stores.locales` in the project file or
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `theme` | `plain` | Cover theme. |
-| `editions` | `["front"]` | `front`, `paperback`, `hardcover`. |
-| `platforms` | `["kdp"]` | `kdp`, `d2d`. A paperback wrap is made per platform. |
+| `editions` | `["front"]` | Any names; `front` is the standalone cover, other names build wraps when a target exists. Built-in editions: `paperback`, `hardcover`. |
+| `platforms` | `["kdp"]` | Any names; built-in targets exist for `kdp` and `d2d`. Each configured platform x non-front edition pair with a target builds a wrap. |
 | `variant`, `opacity` | theme | Theme background variant and texture opacity (0..1). |
 | `paper` | theme default | `white`, `cream`, `groundwood`. |
 | `pages` | manifest page count | Page count override for wraps. |
-| `lossless` | `false` | Also keep PNG/PDF source covers. |
-| `front`, `back`, `spine` | theme | Theme overrides, or design panels with `background`, `layers` and optional `html`. |
+| `lossless` | `false` | Opt in to extra PNG cover and wrap files plus `cover.pdf`. Default exports only `cover.jpg`, `cover.webp` and wrap PDFs. |
+| `front`, `back`, `spine` | theme | Theme overrides, or design panels with `background`, `layers` and optional `html`. Text layers support `stroke`, `strokeWidth`, `strokeAlign`, `glow: { color, blur }`; centered single-line text uses the font's cap height for optical centering in both engines. |
 | `dpi`, `trim`, `pages`, `image`, `blurb`, `lossless` | - | Front/wrap render settings. `pages` sets wrap page count; `trim` overrides `pdf.trim`. |
 | `assets`, `fonts`, `vars` | - | Named images, font files and template variables for the design. |
-| `targets` | built-in tables | Per-platform and per-edition overrides: `spinePerPage`, `spineExtra`, `bleedX`, `bleedY`, `minPages`, `maxPages`, `defaultPaper` and `papers`. |
+| `targets` | built-in tables | Per-platform and per-edition overrides: `spinePerPage`, `spineExtra`, `bleedX`, `bleedY`, `minPages`, `maxPages`, `spineTextMinPages`, `papers`, `defaultPaper`, `safe`, `barcode`, `fileName`, `fileKey`. A target for a new platform/edition starts from generic defaults, so new stores need no code. Default wrap names are `<edition>-wraparound.pdf` (kdp) and `<edition>-wraparound-<platform>.pdf`; `fileName`/`fileKey` override the base name and manifest key. |
 | `content.chapterMeta` | - | Rules `{ "param", "template" }` that render Markdown frontmatter values as chapter metadata; frontmatter is removed from output and kept in `Chapter.params`. |
 
 A design cover (`front`/`back`/`spine` panels, layers or `targets`) builds at
 any listed `pdf.trim` and uses the target table for measurements. Plain theme
 covers still need a trim with checked measurements; `5.5x8.5in` is supported.
+Target pairs without a table are skipped with a warning.
+
+Markdown chapter titles can come from frontmatter `title:` or a leading
+heading. When both are set and match, Python PDF and EPUB strip the duplicate
+leading heading so the chapter title is rendered once. `pdf.fonts` / `epub.fonts`
+configure `regular`, `bold`, `italic`, `boldItalic`, `display` files and
+`bodyFamily`/`displayFamily`; plain PDF embeds and uses them, and EPUB embeds
+them when `epub.embedFonts` is true.
 
 ### Injections
 
@@ -273,6 +292,9 @@ Under `languages.<lang>.store`:
 }
 ```
 
+- `outputDir` is optional. When omitted, outputs stay next to the book config
+  at `<config folder>/deliverables/<id>/<lang>/`. Relative `outputDir` values
+  resolve from the project file folder.
 - `plugins`: folders added to `sys.path` for adapter and theme modules.
 - `adapters` / `themes`: registry. A theme may also read `theme.json` beside
   its module with `pdf`, `epub` and `cover` default blocks.

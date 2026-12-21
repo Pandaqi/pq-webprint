@@ -26,24 +26,34 @@ EPUB_COVER_WIDTH = 1600
 
 
 def _plain_epub_css(context: dict) -> str:
+    body_family, display_family = common.font_families(context.get("config"))
     return f"""
 {context.get('font_faces', '')}
-body {{ font-family: Georgia, "Times New Roman", serif; line-height: 1.5; margin: 0 5%; }}
+body {{ font-family: "{body_family}", Georgia, "Times New Roman", serif; line-height: 1.5; margin: 0 5%; }}
 p {{ margin: 0; text-indent: 1.5em; }}
 p.chapter-first {{ text-indent: 0; }}
-h1, h2, h3 {{ text-align: center; line-height: 1.2; }}
-h1 {{ page-break-before: always; break-before: page; font-weight: normal; margin: 0.4em 0 0.8em; }}
-h2 {{ page-break-before: always; break-before: page; margin: 1.2em 0 0.3em; font-size: 1.8em; }}
+h1, h2, h3, h4 {{ font-family: "{display_family}", Georgia, "Times New Roman", serif; font-weight: normal; text-align: center; line-height: 1.2; }}
+h1 {{ page-break-before: always; break-before: page; font-weight: normal; margin: 1.6em 0 1em; }}
+h2 {{ page-break-before: always; break-before: page; margin: 2.2em 0 0.9em; font-size: 1.8em; }}
+h3 {{ margin: 2em 0 0.6em; }}
+h4 {{ margin: 1.6em 0 0.5em; }}
+h2.hidden-heading, h3.hidden-heading, h4.hidden-heading {{ display: none; }}
 nav ol, nav ul {{ list-style: none; margin: 0; padding-left: 1.2em; }}
 nav h1 {{ page-break-before: avoid; break-before: avoid; text-align: left; }}
 .title-page {{ text-align: center; margin-top: 15%; }}
 .title-page p, .bundle-blurb p, .story-start p, .story-meta p, .copyright-page p {{ text-indent: 0; }}
 .title-page h1 {{ page-break-before: avoid; break-before: avoid; }}
 .title-page .cycle {{ font-size: 1.1em; font-style: italic; margin: 0 0 2em; }}
+.title-page .title-lines {{ margin: 0 0 1.4em; }}
+.title-page .title-line {{ margin: 0; font-size: 0.95em; letter-spacing: 0.06em; line-height: 1.5; text-indent: 0; }}
+.chapter-center {{ text-align: center; margin: 2em auto; }}
+.chapter-center p {{ text-indent: 0; text-align: center; }}
+.chapter-center img {{ display: block; margin: 0 auto; }}
+.chapter-center p.chapter-first::first-letter {{ float: none; font-size: inherit; line-height: inherit; color: inherit; margin: 0; }}
 .bundle-blurb {{ font-style: italic; margin: 1.2em 0; }}
 .copyright-page {{ font-size: 0.85em; color: #333; margin-top: 2em; }}
 .story-start {{ text-align: center; page-break-before: always; break-before: page; padding-top: 25%; }}
-.story-start h1 {{ page-break-before: avoid; break-before: avoid; margin: 0.2em 0 0.9em; font-weight: bold; }}
+.story-start h1 {{ page-break-before: avoid; break-before: avoid; margin: 0.2em 0 0.9em; font-weight: normal; }}
 .story-start p {{ font-style: italic; text-align: center; }}
 .story-poem {{ width: 100%; max-width: 32em; margin: 2.4em auto 0; text-align: center; }}
 .story-poem p {{ margin: 0; text-indent: 0; font-style: italic; text-align: center; }}
@@ -137,6 +147,13 @@ def make_epub_markdown(
         lines.append("::: {.title-page}")
         lines.append(f"# {title} {{.unlisted}}")
         lines.append("")
+        title_lines = common.title_page_lines(loaded, model, config)
+        if title_lines:
+            lines.append('<div class="title-lines">')
+            for line in title_lines:
+                lines.append(f'<p class="title-line">{html.escape(line)}</p>')
+            lines.append("</div>")
+            lines.append("")
         if model.cycle:
             lines.append(f'<p class="cycle">{html.escape(model.cycle)}</p>')
             lines.append("")
@@ -204,12 +221,22 @@ def make_epub_markdown(
 
         for chapter in part.chapters:
             lines += slot("beforeChapter", part, chapter)
-            lines.append(f"## {chapter.label}")
+            heading = f"## {chapter.label}" + ("" if chapter.heading else " {.hidden-heading}")
+            lines.append(heading)
             lines.append("")
-            if dividers_on:
+            if dividers_on and chapter.heading and chapter.layout != "centered":
                 lines.append("![](scene-divider.png){.chapter-divider}")
                 lines.append("")
-            lines.append(common.prepare_body(chapter.body, scene_breaks=scene_enabled))
+            body = common.strip_duplicate_heading_markdown(chapter.body, chapter.title)
+            prepared = common.prepare_body(body, scene_breaks=scene_enabled)
+            if chapter.layout == "centered":
+                lines.append("::: {.chapter-center}")
+                lines.append("")
+                lines.append(prepared)
+                lines.append("")
+                lines.append(":::")
+            else:
+                lines.append(prepared)
             lines.append("")
             lines += slot("afterChapter", part, chapter)
         lines += slot("afterPart", part)
@@ -318,19 +345,16 @@ def build_epub(
             if theme is not None and hasattr(theme, "pdf_font_faces"):
                 faces = theme.pdf_font_faces(loaded, "../fonts/")
             else:
-                def face(path: Path, weight: str, style: str) -> str:
-                    return (
-                        '@font-face { font-family: "Bookpipe Serif"; '
-                        f'src: url("../fonts/{path.name}") format("woff2"); '
-                        f"font-weight: {weight}; font-style: {style}; font-display: swap; }}"
-                    )
+                body_family, display_family = common.font_families(config)
                 named = []
                 for key, weight, style in (
                     ("regular", "normal", "normal"), ("bold", "bold", "normal"),
                     ("italic", "normal", "italic"), ("boldItalic", "bold", "italic"),
                 ):
                     if key in fonts:
-                        named.append(face(fonts[key], weight, style))
+                        named.append(common.font_face_css(fonts[key], body_family, weight, style, "../fonts/"))
+                if "display" in fonts:
+                    named.append(common.font_face_css(fonts["display"], display_family, "normal", "normal", "../fonts/"))
                 faces = "\n".join(named)
         css_context["font_faces"] = faces
         css_text = _plain_epub_css(css_context)
@@ -388,6 +412,7 @@ def build_epub(
         head_html=head_html,
         before_toc=before_toc,
         after_toc=after_toc,
+        nav_structure=_nav_structure(model),
     )
     return {
         "epub": target,
@@ -400,9 +425,48 @@ def _strip_tags(value: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", value))).strip()
 
 
-def _nav_entries(nav: str) -> list[dict]:
-    anchors = re.findall(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', nav, re.S)
+def _nav_structure(model: BookModel) -> list[dict]:
+    items: list[dict] = []
+    for part in model.parts:
+        named = not part.extra.get("unnamed_part")
+        if named:
+            items.append({"kind": "part", "title": part.title or "Untitled"})
+        for chapter in part.chapters:
+            items.append({"kind": "chapter", "title": chapter.label, "grouped": named})
+    return items
+
+
+def _nav_entries(nav: str, structure: list[dict] | None = None) -> list[dict]:
+    toc_match = re.search(r'<nav\b[^>]*epub:type="toc"[^>]*>(.*?)</nav>', nav, re.S)
+    scope = toc_match.group(1) if toc_match else nav
+    anchors = re.findall(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', scope, re.S)
     entries: list[dict] = []
+    if structure is not None:
+        pos = 0
+        started = False
+        for href, inner in anchors:
+            title = _strip_tags(inner)
+            if not title:
+                continue
+            normalized = " ".join(title.split())
+            match = None
+            for offset in range(min(4, len(structure) - pos)):
+                candidate = " ".join(str(structure[pos + offset].get("title", "")).split())
+                if candidate == normalized:
+                    match = offset
+                    break
+            if match is None:
+                if started and "#" in href:
+                    entries.append({"title": title, "href": href, "chapters": []})
+                continue
+            item = structure[pos + match]
+            pos += match + 1
+            started = True
+            if item.get("kind") == "chapter" and item.get("grouped") and entries:
+                entries[-1]["chapters"].append({"title": title, "href": href})
+            else:
+                entries.append({"title": title, "href": href, "chapters": []})
+        return entries
     has_icons = any("<img" in inner for _href, inner in anchors)
     for href, inner in anchors:
         title = _strip_tags(inner)
@@ -471,6 +535,18 @@ def _rebuild_ncx(ncx: str, entries: list[dict], depth: int = 2) -> str:
     )
 
 
+def _strip_section_hidden_class(text: str) -> str:
+    def clean(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        class_match = re.search(r'\bclass="([^"]*)"', tag)
+        if not class_match:
+            return tag
+        names = [name for name in class_match.group(1).split() if name != "hidden-heading"]
+        replacement = f'class="{" ".join(names)}"' if names else ""
+        return tag[:class_match.start()] + replacement + tag[class_match.end():]
+    return re.sub(r"<section\b[^>]*>", clean, text)
+
+
 def _mark_first_paragraph(text: str) -> str:
     for match in re.finditer(r"<p\b([^>]*)>(.*?)</p>", text, re.S):
         if "chapter-divider" in match.group(2):
@@ -508,12 +584,13 @@ def fix_epub_package(
     head_html: str = "",
     before_toc: str = "",
     after_toc: str = "",
+    nav_structure: list[dict] | None = None,
 ) -> None:
     with zipfile.ZipFile(target) as source:
         entries = [(info, source.read(info.filename)) for info in source.infolist()]
 
     nav_data = next((data for info, data in entries if info.filename.endswith("nav.xhtml")), None)
-    nav_entries = _nav_entries(nav_data.decode("utf-8")) if nav_data else []
+    nav_entries = _nav_entries(nav_data.decode("utf-8"), nav_structure) if nav_data else []
 
     missing = "dcterms: http://purl.org/dc/terms/"
     changed = False
@@ -545,6 +622,11 @@ def fix_epub_package(
             data = text.encode("utf-8")
         elif info.filename.endswith((".xhtml", ".ncx")):
             text = data.decode("utf-8")
+            if info.filename.endswith(".xhtml"):
+                cleaned = _strip_section_hidden_class(text)
+                if cleaned != text:
+                    text = cleaned
+                    changed = True
             if info.filename.endswith("nav.xhtml") and nav_entries:
                 text = _rebuild_nav(text, nav_entries)
                 changed = True

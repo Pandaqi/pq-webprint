@@ -252,6 +252,12 @@ const uniqueId = (base: string, used: Set<string>, fallback: string): string =>
     return candidate;
 };
 
+const boolParam = (value: string | undefined, fallback: boolean): boolean =>
+{
+    if(value === undefined) { return fallback; }
+    return !["false", "no", "0", "off"].includes(value.trim().toLowerCase());
+};
+
 const chapterSourceText = async (chapter: PrintConfigChapter, options: ResolveBookOptions): Promise<string> =>
 {
     if(chapter.file) { return await resolveText(chapter.file, options); }
@@ -275,8 +281,13 @@ const readChapter = async (
     const html = await inlineImages(safe, chapter.file, options);
     const title = chapter.title?.trim() || front.params.title?.trim() || firstHeading(html) || chapter.id?.trim() || `Chapter ${index + 1}`;
     const id = uniqueId(slugify(chapter.id ?? title), usedIds, `chapter-${index + 1}`);
+    const numbered = chapter.numbered ?? boolParam(front.params.numbered, true);
+    const heading = chapter.heading ?? boolParam(front.params.heading, true);
+    const layoutRaw = chapter.layout ?? front.params.layout ?? "default";
+    const layout = layoutRaw === "centered" || layoutRaw === "center" ? "centered" : "default";
     return {
         id, title, html, index, part, source: chapter.file ?? `inline-${index + 1}`, params: front.params,
+        numbered, heading, layout,
     };
 };
 

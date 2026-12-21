@@ -14,7 +14,10 @@ bookpipe browser  kdp
 ```
 
 `build` makes the front cover, interior PDF, EPUB, print wraparound files and
-`publish.json` listing. `fill` starts the store browser when needed, fills the
+`publish.json` listing. By default outputs go inside the book folder at
+`<config folder>/deliverables/<id>/<lang>/`; fronts are `cover.jpg` and
+`cover.webp` and wraps are PDFs. Lossless PNG/PDF cover files need `--lossless`
+or `cover.lossless`. `fill` starts the store browser when needed, fills the
 configured editions and stops before Publish, Release or Submit. No config
 setting turns that guard off.
 
@@ -65,13 +68,15 @@ same keys:
   and `epub.css`/`epub.cssFiles`/`epub.inlineCss` stay output-specific.
   `languages.<code>.content` overlays content chapters and
   `locales.<code>.metadata.title` wins over `languages.<code>.title`. Chapter
-  entries may be plain file path strings; `source.title`, `subtitle`, `author`
-  and `blurb` fill missing metadata.
+  entries may be plain file path strings and accept `numbered`, `heading` and
+  `layout` (`default` or `centered`); `source.title`, `subtitle`, `author`
+  and `blurb` fill missing metadata. `pdf.titlePage.lines` and
+  `epub.titlePage.lines` add template lines below the title page heading.
 - `hooks` can be a string, an array or `{ "module": "..." }`. Python picks the
   first non-`.js` reference (or the module object); the TypeScript package
   picks `.js`/`.mjs`/`.cjs` entries. A shared config can list both.
 - `cover`, `wrap` and `store` may be objects or paths to `.coverconfig`, `.wrapconfig` and `.storeconfig` sidecars. Both loaders merge sidecars into the config and rebase relative asset paths.
-- Covers and wraparounds use one declarative design format in both pipelines (front, back and spine panels, layers, template tokens, fonts, assets, `targets`). `content.chapterMeta` renders frontmatter params as chapter metadata in both.
+- Covers and wraparounds use one declarative design format in both pipelines (front, back and spine panels, layers, template tokens, fonts, assets, `targets`). `editions` and `platforms` are config lists; built-in targets cover `kdp` paperback/hardcover and `d2d` paperback, and any other platform/edition target can be added with a `targets` table plus optional `fileName`/`fileKey`. `pdf.fonts` / `epub.fonts` configure plain-theme fonts; duplicate Markdown frontmatter and leading-heading chapter titles render once. `content.chapterMeta` renders frontmatter params as chapter metadata in both.
 - `projectFile` and `storeProfile` are used by the Python pipeline and are kept unchanged by the TypeScript loader.
 
 A canonical config that builds with `@pandaqi/pq-webprint` also builds with
@@ -86,7 +91,7 @@ The TypeScript package also installs a Node CLI for local builds:
 pq-webprint validate path/to/my-book.printconfig
 pq-webprint plan     path/to/my-book.printconfig --lang nl
 pq-webprint build    path/to/my-book.printconfig --out out
-pq-webprint cover    path/to/my-book.printconfig --out out --editions paperback,hardcover --platforms kdp,d2d
+pq-webprint cover    path/to/my-book.printconfig --out out --edition paperback,hardcover --platform kdp,d2d
 ```
 
 ## Layout
@@ -117,9 +122,11 @@ theme plugin, an adapter plugin and per-book configs.
 ## Project file
 
 `bookpipe.project.json` sits at the project root. The loader finds it by
-walking up from the config. It sets `outputDir`, `storeDir`, plugin modules,
-shared themes, default store locales and category paths. See
-`docs/config-reference.md`.
+walking up from the config, or you can point at it with `projectFile`. It can
+set `outputDir`, `storeDir`, plugin modules, shared themes, default store
+locales and category paths. `outputDir` is optional: without it, each book
+builds into its own `<config folder>/deliverables/<id>/<lang>/`, keeping the
+config, local images and deliverables together. See `docs/config-reference.md`.
 
 ## Config and store profile
 

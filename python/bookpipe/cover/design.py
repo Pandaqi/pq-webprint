@@ -12,46 +12,13 @@ import base64
 import io
 import math
 import re
+import struct
 from pathlib import Path
 
 from PIL import Image
 
-from ..errors import BuildError
-from . import render
-
-TRIMS = {
-    "5.5x8.5in": (5.5, 8.5), "half-letter": (5.5, 8.5), "6x9in": (6.0, 9.0),
-    "letter": (8.5, 11.0), "a4": (210 / 25.4, 297 / 25.4), "a5": (148 / 25.4, 210 / 25.4),
-}
-
-BASE_TARGETS = {
-    "kdp": {
-        "paperback": {
-            "spine_per_page": {"white": 0.002252, "cream": 0.0025, "groundwood": 0.00235},
-            "spine_extra": 0.0, "bleed_x": 0.125, "bleed_y": 0.125, "min_pages": 24,
-            "max_pages": {"white": 828, "cream": 776, "groundwood": 812}, "spine_text_min_pages": 80,
-            "papers": ("white", "cream", "groundwood"), "default_paper": "groundwood",
-            "safe": 0.25, "barcode": {"width": 2.0, "height": 1.2, "from_bottom": 0.25, "from_trim_right": 0.25},
-        },
-        "hardcover": {
-            "spine_per_page": {"white": 0.002252, "cream": 0.0025},
-            "spine_extra": 0.189, "bleed_x": 0.788, "bleed_y": 0.709, "min_pages": 75,
-            "max_pages": {"white": 550, "cream": 550}, "spine_text_min_pages": 80,
-            "papers": ("white", "cream"), "default_paper": "white",
-            "safe": 0.635, "barcode": {"width": 2.0, "height": 1.2, "from_bottom": 0.76, "from_trim_right": 0.25},
-        },
-    },
-    "d2d": {
-        "paperback": {
-            "spine_per_page": {"white": 1 / 450, "cream": 1 / 450},
-            "spine_extra": 0.02, "bleed_x": 0.125, "bleed_y": 0.125, "min_pages": 32,
-            "max_pages": {"white": 1050, "cream": 1050}, "spine_text_min_pages": 80,
-            "papers": ("white", "cream"), "default_paper": "cream",
-            "safe": 0.25, "barcode": {"width": 1.75, "height": 1.0, "from_bottom": 0.25, "from_trim_right": 0.25},
-        },
-    },
-}
-
+from ..errors import BookpipeError, BuildError
+from . import render, spec
 
 def _fail(message: str) -> None:
     raise BuildError(message)
@@ -92,8 +59,9 @@ def _record(value) -> dict | None:
 
 def parse_trim(value: str | None) -> tuple[float, float]:
     raw = str(value or "5.5x8.5in").strip().lower().replace(" ", "")
-    if raw in TRIMS:
-        return TRIMS[raw]
+    entry = spec.TRIMS.get(raw)
+    if entry:
+        return entry["width_in"], entry["height_in"]
     match = re.match(r"^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(?:in)?$", raw)
     if match:
         return float(match.group(1)), float(match.group(2))
@@ -101,111 +69,12 @@ def parse_trim(value: str | None) -> tuple[float, float]:
     return 5.5, 8.5
 
 
-def _number_map(value) -> dict | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return {"white": float(value), "cream": float(value), "groundwood": float(value)}
-    if isinstance(value, dict):
-        return {str(key): float(item) for key, item in value.items() if isinstance(item, (int, float)) and not isinstance(item, bool)}
-    return None
-
-
-def _override_for(cover: dict | None, platform: str, edition: str) -> dict | None:
-    if not isinstance(cover, dict):
-        return None
-    targets = cover.get("targets")
-    if not isinstance(targets, dict):
-        wrap = cover.get("wrap")
-        targets = wrap.get("targets") if isinstance(wrap, dict) else None
-    if not isinstance(targets, dict):
-        return None
-    block = targets.get(platform)
-    if not isinstance(block, dict):
-        entry = targets.get(f"{platform}.{edition}")
-        return entry if isinstance(entry, dict) else None
-    entry = block.get(edition) or block.get("all")
-    return entry if isinstance(entry, dict) else None
-
-
-def _apply_target(table: dict, override: dict | None) -> dict:
-    result = {**table, "spine_per_page": dict(table["spine_per_page"]), "max_pages": dict(table["max_pages"]),
-              "papers": tuple(table["papers"]), "barcode": dict(table["barcode"])}
-    if not isinstance(override, dict):
-        return result
-    per_page = _number_map(_pick(override, "spinePerPage", "spine_per_page"))
-    if per_page:
-        result["spine_per_page"].update(per_page)
-    extra = _pick(override, "spineExtra", "spine_extra")
-    if isinstance(extra, (int, float)) and not isinstance(extra, bool):
-        result["spine_extra"] = float(extra)
-    bleed = _pick(override, "bleed")
-    if isinstance(bleed, (int, float)) and not isinstance(bleed, bool):
-        result["bleed_x"] = result["bleed_y"] = float(bleed)
-    bleed_x = _pick(override, "bleedX", "bleed_x")
-    if isinstance(bleed_x, (int, float)) and not isinstance(bleed_x, bool):
-        result["bleed_x"] = float(bleed_x)
-    bleed_y = _pick(override, "bleedY", "bleed_y")
-    if isinstance(bleed_y, (int, float)) and not isinstance(bleed_y, bool):
-        result["bleed_y"] = float(bleed_y)
-    for key, camel in (("min_pages", "minPages"), ("spine_text_min_pages", "spineTextMinPages")):
-        value = _pick(override, key, camel)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            result[key] = int(value)
-    max_pages = _number_map(_pick(override, "maxPages", "max_pages"))
-    if max_pages:
-        result["max_pages"].update({key: int(value) for key, value in max_pages.items()})
-    papers = override.get("papers")
-    if isinstance(papers, list):
-        result["papers"] = tuple(str(item) for item in papers)
-    default_paper = _pick(override, "defaultPaper", "default_paper")
-    if isinstance(default_paper, str):
-        result["default_paper"] = default_paper
-    safe = override.get("safe")
-    if isinstance(safe, (int, float)):
-        result["safe"] = float(safe)
-    barcode = override.get("barcode")
-    if isinstance(barcode, dict):
-        for camel, snake in (("width", "width"), ("height", "height"), ("fromBottom", "from_bottom"), ("fromTrimRight", "from_trim_right")):
-            value = barcode.get(camel)
-            if isinstance(value, (int, float)):
-                result["barcode"][snake] = float(value)
-    return result
-
-
 def wrap_details(platform: str, edition: str, pages: int, trim_w: float, trim_h: float, paper: str | None, cover: dict | None) -> dict:
-    base = BASE_TARGETS.get(platform, {}).get(edition)
-    if not base:
-        _fail(f"No cover target for {platform} {edition}")
-    wrap = _record(cover.get("wrap")) if isinstance(cover, dict) else None
-    table = _apply_target(base, _override_for(cover, platform, edition))
-    if wrap:
-        table = _apply_target(table, wrap)
-    requested = paper or _pick(cover or {}, "paper") or _pick(wrap or {}, "paper")
-    name = str(requested or "").strip().lower()
-    if name not in table["papers"]:
-        name = table["default_paper"]
-    forced = _pick(cover, "spineWidth", "spineWidthIn", "forcedSpineSize") if isinstance(cover, dict) else None
-    if isinstance(forced, (int, float)) and not isinstance(forced, bool) and math.isfinite(forced):
-        spine = float(forced)
-    else:
-        spine = pages * table["spine_per_page"].get(name, table["spine_per_page"].get("white", 0.0)) + table["spine_extra"]
-    panel_w = trim_w + table["bleed_x"]
-    panel_h = trim_h + 2 * table["bleed_y"]
-    width = 2 * panel_w + spine
-    warnings = []
-    if pages < table["min_pages"]:
-        warnings.append(f"{pages} pages is below the minimum of {table['min_pages']}")
-    maximum = table["max_pages"].get(name, 0)
-    if maximum > 0 and pages > maximum:
-        warnings.append(f"{pages} pages is above the maximum of {maximum} for {name} paper")
-    if pages < table["spine_text_min_pages"]:
-        warnings.append(f"spine text is not allowed below {table['spine_text_min_pages']} pages")
-    return {
-        "platform": platform, "edition": edition, "paper": name, "pages": pages,
-        "spine_in": round(spine, 4), "width_in": round(width, 4), "height_in": round(panel_h, 4),
-        "bleed_x_in": table["bleed_x"], "bleed_y_in": table["bleed_y"],
-        "panel_width_in": panel_w, "panel_height_in": panel_h, "safe_in": table["safe"],
-        "barcode": table["barcode"], "warnings": warnings,
-    }
+    try:
+        return spec.wrap_details(platform, edition, pages, trim_w, trim_h, paper, cover)
+    except BookpipeError as error:
+        _fail(str(error))
+    return {}
 
 
 def pixel_size(inches: float, dpi: float) -> int:
@@ -449,6 +318,36 @@ def _font_format(ref: str) -> str:
     return "truetype"
 
 
+def _font_cap_ratio(data: bytes) -> float:
+    fallback = 0.7
+    if len(data) < 12:
+        return fallback
+    count = struct.unpack(">H", data[4:6])[0]
+    head = os2 = None
+    for index in range(count):
+        base = 12 + index * 16
+        if base + 16 > len(data):
+            break
+        tag = data[base:base + 4]
+        offset = struct.unpack(">I", data[base + 8:base + 12])[0]
+        if tag == b"head":
+            head = offset
+        elif tag == b"OS/2":
+            os2 = offset
+    if head is None or head + 20 > len(data):
+        return fallback
+    units = struct.unpack(">H", data[head + 18:head + 20])[0]
+    if not units:
+        return fallback
+    if os2 is not None and os2 + 90 <= len(data):
+        version = struct.unpack(">H", data[os2:os2 + 2])[0]
+        if version >= 2:
+            cap_height = struct.unpack(">h", data[os2 + 88:os2 + 90])[0]
+            if cap_height > 0:
+                return cap_height / units
+    return fallback
+
+
 def _load_fonts(loaded, cover: dict) -> dict:
     result: dict = {}
     for source in _collect_panels(cover):
@@ -476,6 +375,7 @@ def _load_fonts(loaded, cover: dict) -> dict:
             result[name] = {
                 "family": family, "ref": ref, "weight": weight, "style": style, "format": fmt,
                 "data_url": f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}",
+                "cap_ratio": _font_cap_ratio(data),
             }
     return result
 
@@ -497,8 +397,9 @@ class State:
         self.counter = 0
 
     def next_id(self, label: str) -> str:
+        value = self.counter
         self.counter += 1
-        return f"{self.prefix}-{label}-{self.counter}"
+        return f"{self.prefix}-{label}-{value}"
 
 
 def _anchor_point(layer: dict, frame: dict, default_x: float = 0.5, default_y: float = 0.5) -> tuple[float, float]:
@@ -615,7 +516,8 @@ def _font_info(state: State, layer: dict) -> dict:
     else:
         style = style_raw if isinstance(style_raw, str) else fallback_style
     weight = _format_value(weight_raw) if weight_raw is not None else fallback_weight
-    return {"family": family, "weight": weight, "style": style}
+    cap_ratio = float(font.get("cap_ratio", 0.7)) if font else 0.7
+    return {"family": family, "weight": weight, "style": style, "capRatio": cap_ratio}
 
 
 def _rotation_transform(layer: dict, frame: dict) -> str | None:
@@ -680,6 +582,16 @@ def _split_text_lines(text: str, split_words: bool, size: float, line_height: fl
             output.append((word, (line_height if capital else line_height_low) * size))
         return output
     return [(line, line_height * size) for line in text.split("\n")]
+
+
+def _centered_cap_factor(line: str, small_caps_scale: float | None) -> float:
+    if small_caps_scale is None:
+        return 1.0
+    if not any(ch.islower() for ch in line):
+        return 1.0
+    if any(ch.isupper() for ch in line):
+        return max(1.0, small_caps_scale)
+    return small_caps_scale
 
 
 def _small_caps_inner(line: str, scale: float) -> str:
@@ -799,9 +711,11 @@ def _render_svg_text(state: State, layer: dict, frame: dict, text: str, prefix: 
     cursor = 0.0
     for index, (line_text, line_height_px) in enumerate(lines):
         inner = _small_caps_inner(line_text, small_caps_scale) if small_caps_scale is not None else _escape_xml(line_text)
-        y = py if centered else top + cursor
+        cap_factor = _centered_cap_factor(line_text, small_caps_scale) if centered else 1.0
+        y = py + size * font["capRatio"] * cap_factor * 0.5 if centered else top + cursor
         gradient_attr = f' fill="url(#{prefix}-grad-{index})"' if colors else ""
-        body.append(f'<text x="{_round(px)}" y="{_round(y)}" text-anchor="{anchor}" dominant-baseline="{"central" if centered else "text-before-edge"}" xml:space="preserve"{gradient_attr}>{inner}</text>')
+        baseline = "alphabetic" if centered else "text-before-edge"
+        body.append(f'<text x="{_round(px)}" y="{_round(y)}" text-anchor="{anchor}" dominant-baseline="{baseline}" xml:space="preserve"{gradient_attr}>{inner}</text>')
         if colors:
             span = gradient_height * frame["scale"] if gradient_height > 0 else line_height_px
             state.defs.append(build_gradient(f"{prefix}-grad-{index}", colors, direction,

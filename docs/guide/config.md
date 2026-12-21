@@ -52,7 +52,7 @@ pq-webprint cover path/to/book.printconfig --out covers --pages 240 --lossless
 }
 ```
 
-Chapter entries accept `id`, `file`, `title`, `format` (`auto`, `markdown`, `text`, `html`) and inline `markdown`, `html` or `text`. `content.frontMatter` and `content.backMatter` work the same way.
+Chapter entries accept `id`, `file`, `title`, `numbered`, `heading`, `layout`, `format` (`auto`, `markdown`, `text`, `html`) and inline `markdown`, `html` or `text`. `content.frontMatter` and `content.backMatter` work the same way. `numbered: false` removes the number from the chapter heading while keeping the internal chapter ordinal; the numbered counter skips unnumbered chapters so the first numbered chapter is `1.`. `heading: false` omits the chapter heading (EPUB keeps a hidden heading so navigation still lists the chapter). `layout: "centered"` centers the chapter content vertically and horizontally on the PDF page (and centers it as a block in EPUB). These options also work in Markdown chapter frontmatter.
 
 ## Keys
 
@@ -65,11 +65,11 @@ The canonical format uses one top-level key per output. Legacy `outputs.pdf`, `o
 | `extends`, `include` | Config files merged before this one. Strings or arrays. |
 | `metadata` | `title`, `subtitle`, `author`, `language`, `languages`, `description`, `keywords`, `identifier`, `publisher`, `rights`, `edition`, `cover`. |
 | `source` | Source adapter settings. `adapter: "content"` uses `content`; `root`, `parts` and `chapters` derive chapters when `content` is empty. Markdown and project adapters read their own keys. |
-| `content` | `chapters`, `frontMatter`, `backMatter`, `chapterMeta`; each entry has a file or inline content. `chapterMeta` rules render chapter YAML frontmatter values (for example `(Clix: %key%)` from `clicky_number`). |
+| `content` | `chapters`, `frontMatter`, `backMatter`, `chapterMeta`; each entry has a file or inline content plus optional `numbered`, `heading` and `layout` (`default` or `centered`). Markdown chapter titles can come from frontmatter `title:` or a leading heading; a duplicate leading heading is stripped automatically in PDF and EPUB output. `chapterMeta` rules render chapter YAML frontmatter values (for example `(Clix: %key%)` from `clicky_number`). |
 | `style` | Shared `fontFamily`, `fontSize`, `lineHeight`, `paragraphSpacing`, `colors` and shared `css` or `cssFiles` (`styleCss`). |
 | `features` | Shared switches: `cover`, `toc`, `outline`. |
-| `pdf` | `enabled`, `theme`, `trim`, `page` (`preset`, `orientation`, `width`, `height`, `unit`, `margin`, `margins`), `margins` (inches: `outer`, `inner`, `top`, `bottom`), `typography`, `header`, `footer`, `pageNumbers`, `cover`, `toc` (boolean or `{ enabled, pageNumbers, icons }`), `outline`, `chapterPageBreaks`, `encryption`, `css`, `cssFiles`, `inlineCss` (PDF-only), `dropCaps`, `runningHeaders`, `rectoStarts`, `fonts`, `frontMatter`. |
-| `epub` | `enabled`, `theme`, `layout` (`reflowable` or `fixed`), `spread`, `cover`, `toc` (boolean or `{ enabled, depth, visible }`), `css`, `cssFiles`, `inlineCss` (EPUB-only), `identifier`, `metadata`, `pageWidth`, `pageHeight`, `embedFonts`, `splitLevel`, `dropCaps`, `frontMatter`. |
+| `pdf` | `enabled`, `theme`, `trim`, `page` (`preset`, `orientation`, `width`, `height`, `unit`, `margin`, `margins`), `margins` (inches: `outer`, `inner`, `top`, `bottom`), `typography`, `header`, `footer`, `pageNumbers`, `cover`, `toc` (boolean or `{ enabled, pageNumbers, icons }`), `outline`, `chapterPageBreaks`, `encryption`, `css`, `cssFiles`, `inlineCss` (PDF-only), `dropCaps`, `runningHeaders`, `rectoStarts`, `fonts`, `frontMatter`, `titlePage` (`lines`). |
+| `epub` | `enabled`, `theme`, `layout` (`reflowable` or `fixed`), `spread`, `cover`, `toc` (boolean or `{ enabled, depth, visible }`), `css`, `cssFiles`, `inlineCss` (EPUB-only), `identifier`, `metadata`, `pageWidth`, `pageHeight`, `fonts`, `embedFonts`, `splitLevel`, `dropCaps`, `frontMatter`, `titlePage` (`lines`). |
 | `reader` | `enabled`, `theme`, `fontSize`, `controls`, `progress`, `mode` (`scroll` or `paged`), `height`, `persistKey`. |
 | `languages` | Per-language `slug`, `title`, `subtitle`, `source` overlay, `content` overlay and `store` (`title`, `subtitle`, `description`, `keywords`, `publisher`, ...). |
 | `strings` | Named text values for templates and defaults such as `tocTitle`. |
@@ -80,6 +80,8 @@ The canonical format uses one top-level key per output. Legacy `outputs.pdf`, `o
 | `projectFile`, `storeProfile` | Python-only project and store profile paths. |
 
 PDF typography keys: `font`, `boldFont`, `italicFont`, `headingFont`, `headingBoldFont`, `fontSize`, `lineHeight`, `paragraphSpacing`, `headingScale`, `align`, `textColor`, `headingColor`, `mutedColor`.
+
+`pdf.titlePage.lines` and `epub.titlePage.lines` add template lines under the title page heading, for example `["The Handheld Disk", "Volume {{seriesNumber}}"]`. Lines can use the title-page tokens `title`, `subtitle`, `author`, `series`, `seriesTitle`, `seriesNumber`, `series_number`, `number`, `cycle`, `lang`, `language`, plus dotted `metadata.*`, `source.*` and `strings.*` paths.
 
 ### Shared normalization
 
@@ -93,6 +95,12 @@ PDF typography keys: `font`, `boldFont`, `italicFont`, `headingFont`, `headingBo
 - `pdf.trim` fills `pdf.page` when it has no preset or size. `pdf.margins` in inches becomes `page.margins` in points when no page margin is set.
 - `pdf.toc` and `epub.toc` accept booleans or objects with `enabled`; an explicit `pdf.toc` or `epub.toc` overrides `features.toc: false`, which turns off TOC for outputs without their own setting.
 - `hooks` keeps `.js`/`.mjs`/`.cjs` entries for TypeScript, or the first other module (or `{ "module": "..." }`) for Python.
+
+## Outputs and fonts
+
+Python `bookpipe build` writes outputs inside the book folder by default: `<config folder>/deliverables/<id>/<lang>/` when the project has no `outputDir`. The TypeScript CLI also defaults `--out` to `deliverables` next to the config. Fronts export as `cover.jpg` and optimized `cover.webp`; wraps export as PDF only. Lossless PNG/PDF cover files require `lossless` / `--lossless`.
+
+`pdf.fonts` and `epub.fonts` configure `regular`, `bold`, `italic`, `boldItalic`, `display` font files plus `bodyFamily` and `displayFamily`. Font paths resolve like other file references. The plain PDF theme embeds and uses the configured fonts; EPUB uses the families and embeds fonts when `epub.embedFonts` is true.
 
 ## Cross-language support
 

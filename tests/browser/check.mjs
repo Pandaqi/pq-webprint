@@ -1,12 +1,13 @@
 import { createHarness } from "./harness.mjs";
 import { runPaginateBasic, runBreaks } from "./paginate-basic.mjs";
-import { runIsolation } from "./isolation.mjs";
+import { runIsolation } from "../shared/browser-isolation.mjs";
 import { runPrint } from "./print.mjs";
 import { runPdf } from "./pdf.mjs";
 import { runFeatures } from "./features.mjs";
 import { runFootnotes } from "./footnotes.mjs";
 import { runAdvanced } from "./advanced.mjs";
 import { runBookEditor } from "./book-editor.mjs";
+import { runEditorCover } from "./editor-cover.mjs";
 
 const harness = await createHarness();
 await runPaginateBasic(harness);
@@ -18,4 +19,5 @@ await runFeatures(harness);
 await runFootnotes(harness);
 await runAdvanced(harness);
 await runBookEditor(harness);
+await runEditorCover(harness);
 await harness.finish();

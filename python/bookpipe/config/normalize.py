@@ -113,6 +113,15 @@ def _rebase_block_refs(block, fragment_dir: Path, base_dir: Path):
         entry["css"] = _rebase_list(entry["css"], fragment_dir, base_dir)
     if isinstance(entry.get("cssFiles"), list):
         entry["cssFiles"] = _rebase_list(entry["cssFiles"], fragment_dir, base_dir)
+    fonts = entry.get("fonts")
+    if isinstance(fonts, dict):
+        rebased_fonts = {}
+        for name, value in fonts.items():
+            if name.endswith("Family") or not isinstance(value, str) or not value:
+                rebased_fonts[name] = value
+            else:
+                rebased_fonts[name] = _rebase(value, fragment_dir, base_dir)
+        entry["fonts"] = rebased_fonts
     if isinstance(entry.get("frontMatter"), list):
         items = []
         for item in entry["frontMatter"]:

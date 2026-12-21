@@ -34,6 +34,9 @@ export interface PrintConfigChapter
     id?: string;
     file?: string;
     title?: string;
+    numbered?: boolean;
+    heading?: boolean;
+    layout?: "default" | "centered";
     format?: "auto" | "markdown" | "text" | "html";
     markdown?: string;
     html?: string;
@@ -175,6 +178,7 @@ export interface PrintConfigPdf
     inlineCss?: string;
     margins?: { outer?: number; inner?: number; top?: number; bottom?: number };
     frontMatter?: (string | Record<string, object>)[];
+    titlePage?: { lines?: string[] };
     runningHeaders?: Record<string, object>;
     rectoStarts?: string[];
     dropCaps?: boolean;
@@ -197,6 +201,7 @@ export interface PrintConfigEpub
     pageWidth?: number;
     pageHeight?: number;
     frontMatter?: (string | Record<string, object>)[];
+    titlePage?: { lines?: string[] };
     embedFonts?: boolean;
     splitLevel?: number;
     dropCaps?: boolean;
@@ -254,6 +259,9 @@ export interface ResolvedChapter
     part: PrintConfigPart;
     source?: string;
     params?: Record<string, string>;
+    numbered: boolean;
+    heading: boolean;
+    layout: "default" | "centered";
 }
 
 export interface BookHooks

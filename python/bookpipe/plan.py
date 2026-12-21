@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import artifacts
 from .artifacts import bundle_dir, file_names, read_manifest
 from .plugins import load_adapter
 
@@ -22,17 +23,7 @@ def _stage_outputs(loaded, adapter) -> dict[str, dict[str, list[Path]]]:
         ]
         result["interior-pdf"][lang] = [lang_dir / names["pdf"]]
         result["epub"][lang] = [lang_dir / names["epub"]]
-        cover_cfg = loaded.data.get("cover") or {}
-        editions = cover_cfg.get("editions") or []
-        platforms = cover_cfg.get("platforms") or []
-        wraps: list[Path] = []
-        if "paperback" in editions:
-            if "kdp" in platforms:
-                wraps.append(lang_dir / names["paperback_wraparound_pdf"])
-            if "d2d" in platforms:
-                wraps.append(lang_dir / names["d2d_paperback_wraparound_pdf"])
-        if "hardcover" in editions and "kdp" in platforms:
-            wraps.append(lang_dir / names["hardcover_wraparound_pdf"])
+        wraps = [lang_dir / names[key] for key in artifacts.wrap_output_names(loaded)]
         result["wraparound"][lang] = wraps
         result["listing"][lang] = [root / "publish.json"]
         result["fill"][lang] = []

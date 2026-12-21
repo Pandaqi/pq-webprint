@@ -147,20 +147,7 @@ def _stage_outputs(loaded, lang: str, stage: str, bundle_path: Path, lossless: b
     if stage == "epub":
         return [lang_dir / names["epub"]]
     if stage == "wraparound":
-        cover_cfg = loaded.data.get("cover") or {}
-        editions = cover_cfg.get("editions") or []
-        platforms = cover_cfg.get("platforms") or []
-        outputs: list[Path] = []
-        if "paperback" in editions:
-            if "kdp" in platforms:
-                outputs.append(lang_dir / names["paperback_wraparound_pdf"])
-            if "d2d" in platforms:
-                outputs.append(lang_dir / names["d2d_paperback_wraparound_pdf"])
-        if "hardcover" in editions and "kdp" in platforms:
-            outputs.append(lang_dir / names["hardcover_wraparound_pdf"])
-        if lossless:
-            outputs = outputs + [path.with_suffix(".png") for path in outputs]
-        return outputs
+        return [lang_dir / names[key] for key in artifacts.wrap_output_names(loaded, lossless)]
     if stage == "listing":
         return [bundle_path / "publish.json"]
     return []
@@ -399,7 +386,7 @@ def build_book(
     if wrap_stage_requested:
         cover_cfg = loaded.data.get("cover") or {}
         editions = cover_cfg.get("editions") or []
-        needs_wrap = any(edition in ("paperback", "hardcover") for edition in editions)
+        needs_wrap = any(edition != "front" for edition in editions)
         if needs_wrap:
             manifest = artifacts.read_manifest(bundle_path)
             to_build = []

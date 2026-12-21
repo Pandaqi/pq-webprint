@@ -156,7 +156,7 @@ def _semantic_errors(loaded: LoadedConfig) -> list[str]:
     # Check cover trims before a wrap stage would guess a size.
     cover = data.get("cover") or {}
     editions = cover.get("editions") or []
-    if any(edition in ("paperback", "hardcover") for edition in editions):
+    if any(edition != "front" for edition in editions):
         from ..cover.spec import print_supported
 
         design_cover = bool(cover.get("targets")) or any(
