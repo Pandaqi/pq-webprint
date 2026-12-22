@@ -246,6 +246,25 @@ export const styleTokens = (config: PrintConfig): Record<string, string | undefi
     return tokens;
 };
 
+export const isIsoReleaseDate = (value: unknown): boolean =>
+{
+    if(typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) { return false; }
+    const date = new Date(`${value.trim()}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value.trim();
+};
+
+export const resolveReleaseDate = (
+    metadata: PrintConfigMetadata | undefined, publish: Record<string, object> | undefined, platform?: string,
+): string =>
+{
+    const settings = platform && publish ? publish[platform] : undefined;
+    const platformDate: unknown = isPlainObject(settings) ? Reflect.get(settings, "releaseDate") : undefined;
+    if(typeof platformDate === "string" && isIsoReleaseDate(platformDate)) { return platformDate.trim(); }
+    if(metadata && typeof metadata.releaseDate === "string" && isIsoReleaseDate(metadata.releaseDate)) { return metadata.releaseDate.trim(); }
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
 export const inferLocaleFromName = (name: string): string | undefined =>
 {
     const cleaned = name.split(/[?#]/)[0].split(/[\\/]/).pop() ?? "";

@@ -63,7 +63,7 @@ The canonical format uses one top-level key per output. Legacy `outputs.pdf`, `o
 | `formatVersion` | Must be `1` when present. `version` is an alias. |
 | `id` | Output slug. Derived from the title when missing. |
 | `extends`, `include` | Config files merged before this one. Strings or arrays. |
-| `metadata` | `title`, `subtitle`, `author`, `language`, `languages`, `description`, `keywords`, `identifier`, `publisher`, `rights`, `edition`, `cover`. |
+| `metadata` | `title`, `subtitle`, `author`, `language`, `languages`, `description`, `keywords`, `identifier`, `publisher`, `rights`, `edition`, `cover`, `releaseDate`. |
 | `source` | Source adapter settings. `adapter: "content"` uses `content`; `root`, `parts` and `chapters` derive chapters when `content` is empty. Markdown and project adapters read their own keys. |
 | `content` | `chapters`, `frontMatter`, `backMatter`, `chapterMeta`; each entry has a file or inline content plus optional `numbered`, `heading` and `layout` (`default` or `centered`). Markdown chapter titles can come from frontmatter `title:` or a leading heading; a duplicate leading heading is stripped automatically in PDF and EPUB output. `chapterMeta` rules render chapter YAML frontmatter values (for example `(Clix: %key%)` from `clicky_number`). |
 | `style` | Shared `fontFamily`, `fontSize`, `lineHeight`, `paragraphSpacing`, `colors` and shared `css` or `cssFiles` (`styleCss`). |
@@ -81,7 +81,9 @@ The canonical format uses one top-level key per output. Legacy `outputs.pdf`, `o
 
 PDF typography keys: `font`, `boldFont`, `italicFont`, `headingFont`, `headingBoldFont`, `fontSize`, `lineHeight`, `paragraphSpacing`, `headingScale`, `align`, `textColor`, `headingColor`, `mutedColor`.
 
-`pdf.titlePage.lines` and `epub.titlePage.lines` add template lines under the title page heading, for example `["The Handheld Disk", "Volume {{seriesNumber}}"]`. Lines can use the title-page tokens `title`, `subtitle`, `author`, `series`, `seriesTitle`, `seriesNumber`, `series_number`, `number`, `cycle`, `lang`, `language`, plus dotted `metadata.*`, `source.*` and `strings.*` paths.
+`pdf.titlePage.lines` and `epub.titlePage.lines` add centered template lines under the title page heading, for example `[{"text": "The Handheld Disk", "style": "smallCaps"}, {"text": "Volume {{seriesNumber}}", "style": "italic"}]`. A line is a string (plain style) or `{ "text", "style" }` with `style` one of `plain`, `bold`, `italic` or `smallCaps`. Lines can use the title-page tokens `title`, `subtitle`, `author`, `series`, `seriesTitle`, `seriesNumber`, `series_number`, `number`, `cycle`, `lang`, `language`, plus dotted `metadata.*`, `source.*` and `strings.*` paths.
+
+`metadata.releaseDate` sets the planned release date (`YYYY-MM-DD`). `publish.kdp.releaseDate` and `publish.d2d.releaseDate` override it for one store. The pipeline uses the date for PDF/EPUB metadata, copyright years and store listings instead of the build date; a missing date falls back to today.
 
 ### Shared normalization
 

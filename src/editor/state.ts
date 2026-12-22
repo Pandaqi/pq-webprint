@@ -431,9 +431,11 @@ const buildCoverPreview = async (input: EditorBuildInput, context: EditorLoaders
             }
             const details = wrapDetails({ platform, edition, pages, trim, cover, config: context.loaded, locale: base.locale });
             const scene = await compileWrapScene({ ...loadOptions, platform, edition, pages });
+            const safety = scene.safety ?? { warnings: [], errors: [] };
+            const itemWarnings = [...details.warnings, ...safety.warnings, ...safety.errors.map((error) => `ERROR: ${error}`)];
             items.push({
                 name: `${edition} \u00b7 ${platform} \u00b7 ${details.paper} paper`,
-                svg: scene.svg, width: scene.width, height: scene.height, warnings: details.warnings,
+                svg: scene.svg, width: scene.width, height: scene.height, warnings: itemWarnings,
             });
         }
     }

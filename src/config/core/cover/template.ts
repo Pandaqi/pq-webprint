@@ -1,4 +1,4 @@
-import type { CoverConfig, CoverValue } from "./types";
+import type { CoverConfig, CoverSafety, CoverTextBox, CoverValue, WrapDetails } from "./types";
 
 export const asRecord = (value: CoverValue | undefined): CoverConfig | undefined =>
 {
@@ -193,4 +193,175 @@ export const smallCapsSegments = (word: string, scale: number): { text: string; 
     const rest = word.slice(1);
     const capital = first.length > 0 && first !== first.toLowerCase();
     return [{ text: first.toUpperCase(), scale: capital ? scale : 1 }, { text: rest.toUpperCase(), scale: 1 }];
+};
+
+const charAdvance = (ch: string): number =>
+{
+    if(ch === " ") { return 0.28; }
+    if("ilI!|.,;:'`".includes(ch)) { return 0.28; }
+    if("fjrt()-[]/\\\"".includes(ch)) { return 0.37; }
+    if("mwMW".includes(ch)) { return 0.86; }
+    if(ch !== ch.toLowerCase()) { return 0.67; }
+    if(/[0-9]/.test(ch)) { return 0.57; }
+    if(ch !== ch.toUpperCase()) { return 0.52; }
+    return 0.40;
+};
+
+export const estimateLineWidth = (text: string, size: number, smallCapsScale?: number): number =>
+{
+    let total = 0;
+    if(smallCapsScale === undefined)
+    {
+        for(const ch of text) { total += charAdvance(ch) * size; }
+        return total * 1.04;
+    }
+    const words = text.split(" ");
+    for(let wordIndex = 0; wordIndex < words.length; wordIndex++)
+    {
+        if(wordIndex > 0) { total += 0.28 * size; }
+        const word = words[wordIndex];
+        if(word.length === 0) { continue; }
+        for(let index = 0; index < word.length; index++)
+        {
+            const ch = word[index];
+            const scale = index === 0 && ch !== ch.toLowerCase() ? smallCapsScale : 1;
+            total += charAdvance(ch.toUpperCase()) * size * scale;
+        }
+    }
+    return total * 1.04;
+};
+
+export const estimateMetricLineWidth = (text: string, size: number, smallCapsScale: number | undefined, advances: number[] | undefined): number =>
+{
+    if(!advances) { return estimateLineWidth(text, size, smallCapsScale); }
+    const widthOf = (ch: string, factor: number): number =>
+    {
+        const codepoint = ch.codePointAt(0) ?? 0;
+        const value = codepoint < advances.length ? advances[codepoint] : 0;
+        return value > 0 ? value * size * factor : charAdvance(ch) * size * factor;
+    };
+    let total = 0;
+    if(smallCapsScale === undefined)
+    {
+        for(const ch of text) { total += widthOf(ch, 1); }
+        return total;
+    }
+    const words = text.split(" ");
+    for(let wordIndex = 0; wordIndex < words.length; wordIndex++)
+    {
+        if(wordIndex > 0) { total += widthOf(" ", 1); }
+        const word = words[wordIndex];
+        for(let index = 0; index < word.length; index++)
+        {
+            const ch = word[index];
+            const scale = index === 0 && ch !== ch.toLowerCase() ? smallCapsScale : 1;
+            total += widthOf(ch.toUpperCase(), scale);
+        }
+    }
+    return total;
+};
+
+const wrapRawLine = (rawLine: string, size: number, width: number,
+    state: { lines: number; widest: number }): void =>
+{
+    const words = rawLine.trim().split(/\s+/).filter((word) => word.length > 0);
+    if(words.length === 0) { state.lines += 1; return; }
+    let current = "";
+    for(const word of words)
+    {
+        const candidate = current.length === 0 ? word : `${current} ${word}`;
+        if(current.length > 0 && estimateLineWidth(candidate, size) > width)
+        {
+            state.lines += 1;
+            state.widest = Math.max(state.widest, estimateLineWidth(current, size));
+            current = word;
+        }
+        else { current = candidate; }
+    }
+    if(current.length > 0)
+    {
+        state.lines += 1;
+        state.widest = Math.max(state.widest, estimateLineWidth(current, size));
+    }
+};
+
+export const estimateWrappedLines = (text: string, size: number, width: number): { lines: number; widest: number } =>
+{
+    const state = { lines: 0, widest: 0 };
+    for(const paragraph of text.split(/\n{2,}/))
+    {
+        for(const rawLine of paragraph.split("\n")) { wrapRawLine(rawLine, size, width, state); }
+    }
+    return { lines: Math.max(1, state.lines), widest: Math.min(width, state.widest) };
+};
+
+const normalizedLabel = (text: string): string =>
+{
+    const label = String(text ?? "").trim().split(/\s+/).filter((part) => part.length > 0).join(" ");
+    return label.length <= 32 ? label : `${label.slice(0, 29)}...`;
+};
+
+export const safeAreas = (details: WrapDetails): Record<string, { x0: number; y0: number; x1: number; y1: number }> =>
+{
+    const panelW = details.panelWidthIn;
+    const spine = details.spineIn;
+    const width = details.widthIn;
+    const height = details.heightIn;
+    const bleedX = details.bleedXIn;
+    const bleedY = details.bleedYIn;
+    const safe = details.safeIn;
+    const spineMargin = details.spineMarginIn;
+    const hinge = details.hingeIn;
+    const wrap = details.wrapIn;
+    const frontX = panelW + spine;
+    if(details.edition === "hardcover" && wrap > 0)
+    {
+        const y0 = wrap + safe;
+        const y1 = height - wrap - safe;
+        return {
+            back: { x0: wrap + safe, y0, x1: panelW - hinge, y1 },
+            spine: { x0: panelW + spineMargin, y0, x1: frontX - spineMargin, y1 },
+            front: { x0: frontX + hinge, y0, x1: width - wrap - safe, y1 },
+        };
+    }
+    const y0 = bleedY + safe;
+    const y1 = height - bleedY - safe;
+    return {
+        back: { x0: bleedX + safe, y0, x1: panelW - safe, y1 },
+        spine: { x0: panelW + spineMargin, y0, x1: frontX - spineMargin, y1 },
+        front: { x0: frontX + safe, y0, x1: width - bleedX - safe, y1 },
+    };
+};
+
+export const safeAreaIssues = (details: WrapDetails, boxes: CoverTextBox[]): CoverSafety =>
+{
+    const areas = safeAreas(details);
+    const safe = details.safeIn;
+    const spineMargin = details.spineMarginIn;
+    const warnings: string[] = [];
+    const errors: string[] = [];
+    const target = details.strict ? errors : warnings;
+    for(const box of boxes)
+    {
+        const area = areas[box.panel];
+        if(!area) { continue; }
+        const label = normalizedLabel(box.text);
+        const entries: [string, number][] = [
+            ["left", area.x0 - box.x0], ["right", box.x1 - area.x1],
+            ["top", area.y0 - box.y0], ["bottom", box.y1 - area.y1],
+        ];
+        for(const [side, over] of entries)
+        {
+            if(over <= 0.002) { continue; }
+            if(box.panel === "spine" && (side === "left" || side === "right"))
+            {
+                target.push(`spine text "${label}" enters the ${side} spine margin by ${over.toFixed(3)} in (minimum ${spineMargin.toFixed(3)} in); reduce the font size or add autoSize`);
+            }
+            else
+            {
+                target.push(`${box.panel} text "${label}" crosses the ${side} safe margin by ${over.toFixed(3)} in (minimum ${safe.toFixed(3)} in); reduce the font size or add autoSize`);
+            }
+        }
+    }
+    return { warnings, errors };
 };

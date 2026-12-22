@@ -1,4 +1,5 @@
 import { pdfPagePreset } from "../../pdf/features/presets";
+import { isIsoReleaseDate } from "./merge";
 import { normalizePrintConfig } from "./normalize";
 import type { PrintConfig } from "./types";
 
@@ -13,6 +14,18 @@ export const validatePrintConfig = (config: PrintConfig): string[] =>
     const problems: string[] = [];
     const title = normalized.metadata?.title;
     if(typeof title !== "string" || !title.trim()) { problems.push("metadata.title is required"); }
+    if(normalized.metadata?.releaseDate !== undefined && !isIsoReleaseDate(normalized.metadata.releaseDate))
+    {
+        problems.push("metadata.releaseDate must be a valid YYYY-MM-DD date");
+    }
+    const publishProblems = ["kdp", "d2d"].flatMap((platform) =>
+    {
+        const settings = normalized.publish?.[platform];
+        if(!settings || typeof settings !== "object" || !Reflect.has(settings, "releaseDate")) { return []; }
+        return isIsoReleaseDate(Reflect.get(settings, "releaseDate"))
+            ? [] : [`publish.${platform}.releaseDate must be a valid YYYY-MM-DD date`];
+    });
+    problems.push(...publishProblems);
     const chapters = normalized.content?.chapters;
     if(!Array.isArray(chapters) || chapters.length === 0)
     {

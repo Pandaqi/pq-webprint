@@ -42,7 +42,13 @@ def render_template(text: str, values: dict) -> str:
     return TEMPLATE_TOKEN.sub(lambda match: _template_value(values, match.group(1)), str(text))
 
 
-def title_page_lines(loaded, model, config: dict | None) -> list[str]:
+TITLE_LINE_STYLES = {
+    "plain": "plain", "bold": "bold", "italic": "italic",
+    "smallcaps": "smallCaps", "small_caps": "smallCaps", "small-caps": "smallCaps",
+}
+
+
+def title_page_entries(loaded, model, config: dict | None) -> list[tuple[str, str]]:
     block = (config or {}).get("titlePage")
     if not isinstance(block, dict):
         return []
@@ -69,14 +75,30 @@ def title_page_lines(loaded, model, config: dict | None) -> list[str]:
         "source": source,
         "strings": strings,
     }
-    lines: list[str] = []
+    entries: list[tuple[str, str]] = []
     for line in raw_lines:
-        if not isinstance(line, str):
+        template = None
+        style = "plain"
+        if isinstance(line, str):
+            template = line
+        elif isinstance(line, dict) and isinstance(line.get("text"), str):
+            template = line["text"]
+            raw_style = str(line.get("style") or "plain").strip()
+            style = TITLE_LINE_STYLES.get(raw_style.lower(), "plain")
+        if template is None:
             continue
-        text = render_template(line, values).strip()
+        text = render_template(template, values).strip()
         if text:
-            lines.append(text)
-    return lines
+            entries.append((text, style))
+    return entries
+
+
+def title_line_class(style: str) -> str:
+    return f"title-line title-line-{str(style or 'plain').lower()}"
+
+
+def title_page_lines(loaded, model, config: dict | None) -> list[str]:
+    return [text for text, _style in title_page_entries(loaded, model, config)]
 
 
 def chrome_path() -> str:

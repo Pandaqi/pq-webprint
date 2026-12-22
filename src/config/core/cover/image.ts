@@ -5,6 +5,11 @@ const readU32LE = (bytes: Uint8Array, offset: number): number =>
     return (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
 };
 
+const readU32BE = (bytes: Uint8Array, offset: number): number =>
+{
+    return ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+};
+
 const matches = (bytes: Uint8Array, offset: number, text: string): boolean =>
 {
     if(bytes.length < offset + text.length) { return false; }
@@ -39,6 +44,106 @@ export const readFontCapRatio = (bytes: Uint8Array): number =>
     let capHeight = readU16BE(bytes, os2 + 88);
     if(capHeight >= 0x8000) { capHeight -= 0x10000; }
     return capHeight > 0 ? capHeight / units : fallback;
+};
+
+const fontTables = (bytes: Uint8Array): Record<string, { offset: number; length: number }> =>
+{
+    const tables: Record<string, { offset: number; length: number }> = {};
+    if(bytes.length < 12) { return tables; }
+    const count = readU16BE(bytes, 4);
+    for(let index = 0; index < count; index++)
+    {
+        const base = 12 + index * 16;
+        if(base + 16 > bytes.length) { break; }
+        const tag = String.fromCharCode(bytes[base], bytes[base + 1], bytes[base + 2], bytes[base + 3]);
+        tables[tag] = { offset: readU32BE(bytes, base + 8), length: readU32BE(bytes, base + 12) };
+    }
+    return tables;
+};
+
+const cmapFormat4 = (bytes: Uint8Array, offset: number, codepoint: number): number =>
+{
+    if(offset + 14 > bytes.length) { return 0; }
+    const segCount = readU16BE(bytes, offset + 6) >> 1;
+    const endBase = offset + 14;
+    const startBase = endBase + segCount * 2 + 2;
+    const deltaBase = startBase + segCount * 2;
+    const rangeBase = deltaBase + segCount * 2;
+    if(rangeBase + segCount * 2 > bytes.length) { return 0; }
+    for(let index = 0; index < segCount; index++)
+    {
+        const end = readU16BE(bytes, endBase + index * 2);
+        if(codepoint > end) { continue; }
+        const start = readU16BE(bytes, startBase + index * 2);
+        if(codepoint < start) { return 0; }
+        let delta = readU16BE(bytes, deltaBase + index * 2);
+        if(delta >= 0x8000) { delta -= 0x10000; }
+        const rangeOffset = readU16BE(bytes, rangeBase + index * 2);
+        if(rangeOffset === 0) { return (codepoint + delta) & 0xffff; }
+        const address = rangeBase + index * 2 + rangeOffset + 2 * (codepoint - start);
+        if(address + 2 > bytes.length) { return 0; }
+        const glyph = readU16BE(bytes, address);
+        return glyph ? (glyph + delta) & 0xffff : 0;
+    }
+    return 0;
+};
+
+const cmapFormat12 = (bytes: Uint8Array, offset: number, codepoint: number): number =>
+{
+    if(offset + 16 > bytes.length) { return 0; }
+    const groups = readU32BE(bytes, offset + 12);
+    let low = 0;
+    let high = groups;
+    while(low < high)
+    {
+        const middle = Math.floor((low + high) / 2);
+        const group = offset + 16 + middle * 12;
+        if(group + 12 > bytes.length) { return 0; }
+        const start = readU32BE(bytes, group);
+        const end = readU32BE(bytes, group + 4);
+        if(codepoint < start) { high = middle; }
+        else if(codepoint > end) { low = middle + 1; }
+        else { return readU32BE(bytes, group + 8) + codepoint - start; }
+    }
+    return 0;
+};
+
+export const readFontAdvances = (bytes: Uint8Array): number[] | undefined =>
+{
+    const tables = fontTables(bytes);
+    const head = tables.head;
+    const hhea = tables.hhea;
+    const hmtx = tables.hmtx;
+    const cmap = tables.cmap;
+    if(!head || !hhea || !hmtx || !cmap) { return undefined; }
+    if(head.offset + 20 > bytes.length || hhea.offset + 36 > bytes.length || cmap.offset + 4 > bytes.length) { return undefined; }
+    const units = readU16BE(bytes, head.offset + 18);
+    const count = readU16BE(bytes, hhea.offset + 34);
+    if(!units || !count || hmtx.offset + count * 4 > bytes.length) { return undefined; }
+    const records = readU16BE(bytes, cmap.offset + 2);
+    const choices: { rank: number; offset: number }[] = [];
+    for(let index = 0; index < records; index++)
+    {
+        const base = cmap.offset + 4 + index * 8;
+        if(base + 8 > bytes.length) { break; }
+        const sub = cmap.offset + readU32BE(bytes, base + 4);
+        if(sub + 2 > bytes.length) { continue; }
+        const format = readU16BE(bytes, sub);
+        if(format === 4 || format === 12) { choices.push({ rank: format === 12 ? 0 : 1, offset: sub }); }
+    }
+    if(choices.length === 0) { return undefined; }
+    choices.sort((a, b) => a.rank - b.rank);
+    const sub = choices[0].offset;
+    const format = readU16BE(bytes, sub);
+    const advances = new Array<number>(127).fill(0);
+    for(let codepoint = 32; codepoint < 127; codepoint++)
+    {
+        const glyph = format === 12 ? cmapFormat12(bytes, sub, codepoint) : cmapFormat4(bytes, sub, codepoint);
+        if(glyph <= 0) { continue; }
+        const address = hmtx.offset + (glyph < count ? glyph : count - 1) * 4;
+        advances[codepoint] = readU16BE(bytes, address) / units;
+    }
+    return advances;
 };
 
 export const mimeOfBytes = (bytes: Uint8Array): string | undefined =>

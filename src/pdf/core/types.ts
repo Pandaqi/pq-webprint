@@ -15,6 +15,7 @@ export interface PdfMetadata
     keywords?: string;
     creator?: string;
     producer?: string;
+    creationDate?: string;
 }
 
 export interface PdfImageSoftMask

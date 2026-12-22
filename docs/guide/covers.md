@@ -7,7 +7,7 @@ The `cover` block describes a cover declaratively. The same spec compiles to SVG
 A cover config can live inline in `.printconfig` or in separate sidecar files:
 
 - `.coverconfig` holds the cover design: `dpi`, `trim`, `fonts`, `assets`, `vars`, `texts`, `front`, `back`, `spine`, `blurb`, `css`, `targets`, `paper`, `lossless`, `editions`, `platforms` and `pages`.
-- `.wrapconfig` holds wraparound settings and target overrides. Its keys merge into the cover block; `targets` can override `spinePerPage`, `spineExtra`, `bleed`, `bleedX`, `bleedY`, `minPages`, `maxPages`, `spineTextMinPages`, `papers`, `safe`, `barcode`, `defaultPaper`, `fileName` and `fileKey` per platform and edition.
+- `.wrapconfig` holds wraparound settings and target overrides. Its keys merge into the cover block; `targets` can override `spinePerPage`, `spineExtra`, `bleed`, `bleedX`, `bleedY`, `wrap`, `hinge`, `minPages`, `maxPages`, `spineTextMinPages`, `papers`, `safe`, `spineMargin`, `strict`, `barcode`, `defaultPaper`, `fileName` and `fileKey` per platform and edition.
 - `.storeconfig` holds publishing and store forms: `publish` platforms/editions and per-language `store` metadata (description, keywords, `keywordsByPlatform`, categories, `categoryPaths`, prices, print options, reading age, locale).
 
 Reference a sidecar by path or with overrides:
@@ -50,6 +50,8 @@ Sidecar `fonts` and `assets` entries take a path (or `{ "path", "width", "height
                 "papers": ["white", "cream"],
                 "defaultPaper": "cream",
                 "safe": 0.3,
+                "spineMargin": 0.0625,
+                "strict": false,
                 "barcode": { "width": 2, "height": 1.2, "fromBottom": 0.25, "fromTrimRight": 0.25 },
                 "fileName": "store-pocket-wrap",
                 "fileKey": "store_pocket_wrap"
@@ -76,7 +78,9 @@ Shared layer keys:
 - Styling: `opacity`, `blendMode`, `glow: { color, blur }`, `filter`, `clip: { wPx, hPx, w, h, anchorX, anchorY, dx, dy }`.
 - Visibility and templating: `when`/`if` hides a layer for empty/false values; `template: false` disables token replacement for text or HTML.
 
-Text layers add `font`, `size`, `fill` or `fillGradient: { colors, direction }`, `gradientHeight`, `stroke`, `strokeWidth`, `strokeAlign`, `glow: { color, blur }`, `lineHeight`, `lineHeightLowercase`, `splitWords`, `smallCaps: { scale }`, `align`, `letterSpacing`, `wrap` (HTML foreignObject paragraph box using `w`/`h`) and `textTransform`. Centered single-line text is optically centered on its anchor point using the font's cap height (`OS/2.sCapHeight / unitsPerEm`), so rotated and horizontal spine text, badges and headings center on their box in both engines.
+Text layers add `font`, `size`, `fill` or `fillGradient: { colors, direction }`, `gradientHeight`, `stroke`, `strokeWidth`, `strokeAlign`, `glow: { color, blur }`, `lineHeight`, `lineHeightLowercase`, `splitWords`, `smallCaps: { scale }`, `align`, `letterSpacing`, `wrap` (HTML foreignObject paragraph box using `w`/`h`), `textTransform` and `autoSize`. Centered single-line text is optically centered on its anchor point using the font's cap height (`OS/2.sCapHeight / unitsPerEm`), so rotated and horizontal spine text, badges and headings center on their box in both engines.
+
+`autoSize` is opt-in. Use `{ "sizes": [225, 195, 175, 155, 135, 115], "maxWidth": 0.84 }` (or a plain `sizes` array) to try stepped font sizes from largest to smallest and use the first whose widest text line fits `maxWidth` as a fraction of the content box width (use `space: "panel"` to measure against the panel). Without `autoSize`, the engine never changes a font size; safe-area checks only flag overflow and suggest lowering the size or adding `autoSize`.
 
 Image layers add `fit` (`fill`, `cover`, `contain`) and draw with their intrinsic aspect ratio when only one dimension is given.
 
@@ -90,9 +94,11 @@ Strings use <code v-pre>{{path|filter}}</code>. Paths read metadata, source, `te
 
 `trim` accepts `5.5x8.5in`, `half-letter`, `6x9in`, `letter`, `a4`, `a5` or `WxHin`; it falls back to `pdf.trim` or the PDF page size. Standalone fronts render at trim-only size (`Math.ceil(inch * dpi)`). Wraps add the platform bleed, spine and wrap areas:
 
-- `kdp.paperback`: 0.125 in bleed; default spine 0.002252 in/page for white, 0.0025 cream, 0.00235 groundwood.
-- `kdp.hardcover`: default bleedX 0.788, bleedY 0.709, hinge extra 0.189.
-- `d2d.paperback`: 0.125 in bleed; default spine 1/450 in/page plus 0.02.
+- `kdp.paperback`: 0.125 in bleed; default spine 0.002252 in/page for white, 0.0025 cream, 0.00235 groundwood; text safe margin 0.125 in and spine margin 0.0625 in (strict: violations fail the build).
+- `kdp.hardcover`: 0.591 in wrap, 0.4 in hinge; text stays 0.125 in inside the board edge and 0.0625 in inside the spine edge (strict: violations fail the build).
+- `d2d.paperback`: 0.125 in bleed; default spine 1/450 in/page plus 0.02; safe margin 0.25 in and spine margin 0.0625 in (warnings only, not strict).
+
+Text boxes are collected while the wrap scene compiles. Any text that enters the spine margin or crosses a panel's safe boundary produces a warning; for strict targets such as KDP it is an error and the build stops. The message suggests reducing the font size or adding `autoSize`. The tolerance is 0.002 in. Target overrides use `safe`, `spineMargin`, `wrap`, `hinge` and `strict`.
 
 Wrap pages come from `--pages` or `cover.pages` in the TypeScript CLI and library. Python build and the editor can also count the built interior PDF. Paper comes from `--paper`, cover `paper`, cover `storePaperKey`, the store `print` paper (`paperEdition`, `paperPlatform`, `paperKdp`, `paperHardcover`, `paper`) or the platform default. Both engines build the wrap PDF page at the exact spec size in inches. Wraps render back, spine and front panels in one scene with content frames offset by the bleed.
 
@@ -152,6 +158,6 @@ bookpipe fill book.printconfig --dry-run
 
 ## Store keys
 
-`languages.<lang>.store` keys used by listings and form fill: `title`, `subtitle`, `description` (string or `{ "file": "..." }`), `author`, `publisher`, `series`, `readingAge`, `keywords`, `keywordsByPlatform`, `categories`, `categoryPaths`, `prices`, `print`, `isbn`, `locale`. `publish.<platform>.editions` lists the editions to fill; `publish.kdp.allowCreateNew` controls KDP creation.
+`languages.<lang>.store` keys used by listings and form fill: `title`, `subtitle`, `description` (string, `{ "file": "..." }` or `{ "template": "...", "values": {...} }`), `descriptionBlurb` (per-book text for a template), `author`, `publisher`, `series`, `readingAge`, `keywords`, `keywordsByPlatform`, `categories`, `categoryPaths`, `prices`, `print`, `isbn`, `locale`. `publish.<platform>.editions` lists the editions to fill; `publish.kdp.allowCreateNew` controls KDP creation.
 
 See also: [Book config](/guide/config), [Editor](/guide/editor), [PDF](/guide/pdf), [EPUB](/guide/epub).

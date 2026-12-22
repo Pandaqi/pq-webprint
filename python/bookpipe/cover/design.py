@@ -318,6 +318,111 @@ def _font_format(ref: str) -> str:
     return "truetype"
 
 
+def _font_tables(data: bytes) -> dict[str, tuple[int, int]]:
+    tables: dict[str, tuple[int, int]] = {}
+    if len(data) < 12:
+        return tables
+    count = struct.unpack(">H", data[4:6])[0]
+    for index in range(count):
+        base = 12 + index * 16
+        if base + 16 > len(data):
+            break
+        tag = data[base:base + 4].decode("latin1")
+        offset, length = struct.unpack(">II", data[base + 8:base + 16])
+        tables[tag] = (offset, length)
+    return tables
+
+
+def _cmap_format4(data: bytes, offset: int, codepoint: int) -> int:
+    if offset + 14 > len(data):
+        return 0
+    seg_count = struct.unpack(">H", data[offset + 6:offset + 8])[0] // 2
+    end_base = offset + 14
+    start_base = end_base + seg_count * 2 + 2
+    delta_base = start_base + seg_count * 2
+    range_base = delta_base + seg_count * 2
+    if range_base + seg_count * 2 > len(data):
+        return 0
+    for index in range(seg_count):
+        end = struct.unpack(">H", data[end_base + index * 2:end_base + index * 2 + 2])[0]
+        if codepoint > end:
+            continue
+        start = struct.unpack(">H", data[start_base + index * 2:start_base + index * 2 + 2])[0]
+        if codepoint < start:
+            return 0
+        delta = struct.unpack(">h", data[delta_base + index * 2:delta_base + index * 2 + 2])[0]
+        range_offset = struct.unpack(">H", data[range_base + index * 2:range_base + index * 2 + 2])[0]
+        if range_offset == 0:
+            return (codepoint + delta) & 0xFFFF
+        address = range_base + index * 2 + range_offset + 2 * (codepoint - start)
+        if address + 2 > len(data):
+            return 0
+        glyph = struct.unpack(">H", data[address:address + 2])[0]
+        return (glyph + delta) & 0xFFFF if glyph else 0
+    return 0
+
+
+def _cmap_format12(data: bytes, offset: int, codepoint: int) -> int:
+    if offset + 16 > len(data):
+        return 0
+    groups = struct.unpack(">I", data[offset + 12:offset + 16])[0]
+    low, high = 0, groups
+    while low < high:
+        middle = (low + high) // 2
+        group = offset + 16 + middle * 12
+        if group + 12 > len(data):
+            return 0
+        start, end, glyph = struct.unpack(">III", data[group:group + 12])
+        if codepoint < start:
+            high = middle
+        elif codepoint > end:
+            low = middle + 1
+        else:
+            return glyph + codepoint - start
+    return 0
+
+
+def _font_advances(data: bytes) -> list[float] | None:
+    tables = _font_tables(data)
+    if not all(tag in tables for tag in ("head", "hhea", "hmtx", "cmap")):
+        return None
+    head, hhea, hmtx = tables["head"][0], tables["hhea"][0], tables["hmtx"][0]
+    cmap = tables["cmap"][0]
+    if head + 20 > len(data) or hhea + 36 > len(data) or cmap + 4 > len(data):
+        return None
+    units = struct.unpack(">H", data[head + 18:head + 20])[0]
+    count = struct.unpack(">H", data[hhea + 34:hhea + 36])[0]
+    if not units or not count or hmtx + count * 4 > len(data):
+        return None
+    records = struct.unpack(">H", data[cmap + 2:cmap + 4])[0]
+    choices: list[tuple[int, int, int, int]] = []
+    for index in range(records):
+        base = cmap + 4 + index * 8
+        if base + 8 > len(data):
+            break
+        platform, encoding, offset = struct.unpack(">HHI", data[base:base + 8])
+        sub = cmap + offset
+        if sub + 2 > len(data):
+            continue
+        fmt = struct.unpack(">H", data[sub:sub + 2])[0]
+        if fmt in (4, 12):
+            choices.append((0 if fmt == 12 else 1, platform, encoding, sub))
+    if not choices:
+        return None
+    choices.sort()
+    sub = choices[0][3]
+    fmt = struct.unpack(">H", data[sub:sub + 2])[0]
+    lookup = _cmap_format12 if fmt == 12 else _cmap_format4
+    advances = [0.0] * 127
+    for codepoint in range(32, 127):
+        glyph = lookup(data, sub, codepoint)
+        if glyph <= 0:
+            continue
+        address = hmtx + (glyph if glyph < count else count - 1) * 4
+        advances[codepoint] = struct.unpack(">H", data[address:address + 2])[0] / units
+    return advances
+
+
 def _font_cap_ratio(data: bytes) -> float:
     fallback = 0.7
     if len(data) < 12:
@@ -375,7 +480,7 @@ def _load_fonts(loaded, cover: dict) -> dict:
             result[name] = {
                 "family": family, "ref": ref, "weight": weight, "style": style, "format": fmt,
                 "data_url": f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}",
-                "cap_ratio": _font_cap_ratio(data),
+                "cap_ratio": _font_cap_ratio(data), "advances": _font_advances(data),
             }
     return result
 
@@ -395,6 +500,8 @@ class State:
         self.prefix = prefix
         self.defs: list[str] = []
         self.counter = 0
+        self.panel_key = ""
+        self.text_boxes: list[dict] = []
 
     def next_id(self, label: str) -> str:
         value = self.counter
@@ -517,7 +624,8 @@ def _font_info(state: State, layer: dict) -> dict:
         style = style_raw if isinstance(style_raw, str) else fallback_style
     weight = _format_value(weight_raw) if weight_raw is not None else fallback_weight
     cap_ratio = float(font.get("cap_ratio", 0.7)) if font else 0.7
-    return {"family": family, "weight": weight, "style": style, "capRatio": cap_ratio}
+    advances = font.get("advances") if font else None
+    return {"family": family, "weight": weight, "style": style, "capRatio": cap_ratio, "advances": advances}
 
 
 def _rotation_transform(layer: dict, frame: dict) -> str | None:
@@ -639,6 +747,175 @@ def _text_stroke_attrs(layer: dict, frame: dict) -> list[str]:
             'stroke-linecap="round"', 'paint-order="stroke fill"']
 
 
+def _char_advance(ch: str) -> float:
+    if ch == " ":
+        return 0.28
+    if ch in "ilI!|.,;:'`":
+        return 0.28
+    if ch in "fjrt()-[]/\\\"":
+        return 0.37
+    if ch in "mwMW":
+        return 0.86
+    if ch.isupper():
+        return 0.67
+    if ch.isdigit():
+        return 0.57
+    if ch.islower():
+        return 0.52
+    return 0.40
+
+
+def _line_width(text: str, size: float, small_caps_scale: float | None = None) -> float:
+    total = 0.0
+    if small_caps_scale is None:
+        for ch in text:
+            total += _char_advance(ch) * size
+        return total * 1.04
+    for word_index, word in enumerate(text.split(" ")):
+        if word_index > 0:
+            total += 0.28 * size
+        if not word:
+            continue
+        for index, ch in enumerate(word):
+            scale = small_caps_scale if index == 0 and ch != ch.lower() else 1.0
+            total += _char_advance(ch.upper()) * size * scale
+    return total * 1.04
+
+
+def _advance_width(ch: str, size: float, advances: list[float] | None) -> float:
+    if advances is not None:
+        codepoint = ord(ch)
+        if 0 <= codepoint < len(advances) and advances[codepoint] > 0:
+            return advances[codepoint] * size
+    return _char_advance(ch) * size
+
+
+def _metric_line_width(text: str, size: float, small_caps_scale: float | None,
+                       advances: list[float] | None) -> float:
+    if advances is None:
+        return _line_width(text, size, small_caps_scale)
+    total = 0.0
+    if small_caps_scale is None:
+        for ch in text:
+            total += _advance_width(ch, size, advances)
+        return total
+    for word_index, word in enumerate(text.split(" ")):
+        if word_index > 0:
+            total += _advance_width(" ", size, advances)
+        for index, ch in enumerate(word):
+            scale = small_caps_scale if index == 0 and ch != ch.lower() else 1.0
+            total += _advance_width(ch.upper(), size * scale, advances)
+    return total
+
+
+def _has_descender(text: str) -> bool:
+    return any(ch in "gjpqy" for ch in text)
+
+
+def _rotate_box(x0: float, y0: float, x1: float, y1: float, px: float, py: float, angle: float) -> tuple[float, float, float, float]:
+    if not angle:
+        return x0, y0, x1, y1
+    radians = math.radians(angle)
+    cosine, sine = math.cos(radians), math.sin(radians)
+    points = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    rotated = [(px + (x - px) * cosine - (y - py) * sine, py + (x - px) * sine + (y - py) * cosine) for x, y in points]
+    return (min(point[0] for point in rotated), min(point[1] for point in rotated),
+            max(point[0] for point in rotated), max(point[1] for point in rotated))
+
+
+def _add_text_box(state: State, frame: dict, text: str, x0: float, y0: float, x1: float, y1: float) -> None:
+    dpi = 300.0 * frame["scale"]
+    state.text_boxes.append({
+        "panel": state.panel_key, "text": text,
+        "x0": x0 / dpi, "y0": y0 / dpi, "x1": x1 / dpi, "y1": y1 / dpi,
+    })
+
+
+def _wrapped_lines(text: str, size: float, width: float) -> tuple[int, float]:
+    lines = 0
+    widest = 0.0
+    for paragraph in re.split(r"\n{2,}", text):
+        for raw_line in paragraph.split("\n"):
+            words = raw_line.split()
+            if not words:
+                lines += 1
+                continue
+            current = ""
+            for word in words:
+                candidate = word if not current else current + " " + word
+                if current and _line_width(candidate, size) > width:
+                    lines += 1
+                    widest = max(widest, _line_width(current, size))
+                    current = word
+                else:
+                    current = candidate
+            if current:
+                lines += 1
+                widest = max(widest, _line_width(current, size))
+    return max(1, lines), min(width, widest)
+
+
+def _record_wrapped_box(state: State, layer: dict, frame: dict, text: str, left: float, top: float,
+                        width: float, height: float, align: str, size: float) -> None:
+    line_height = _num(_pick(layer, ["lineHeight", "line_height"]), 1.2)
+    stroke_width = _num(_pick(layer, ["strokeWidth", "stroke_width"]), 0) * frame["scale"]
+    stroke = _pick(layer, ["stroke"], fallback="")
+    pad = stroke_width / 2 if isinstance(stroke, str) and stroke and stroke_width > 0 else 0.0
+    count, widest = _wrapped_lines(text, size, max(1.0, width - pad * 2))
+    content_h = min(height, count * line_height * size)
+    if align == "left":
+        x0, x1 = left, left + widest
+    elif align == "right":
+        x0, x1 = left + width - widest, left + width
+    else:
+        middle = left + width / 2
+        x0, x1 = middle - widest / 2, middle + widest / 2
+    x0 = max(left, x0) - pad
+    x1 = min(left + width, x1) + pad
+    y0 = top - pad
+    y1 = top + content_h + pad
+    _add_text_box(state, frame, text, x0, y0, x1, y1)
+
+
+def _record_svg_box(state: State, layer: dict, frame: dict, text: str, px: float, py: float,
+                    size: float, font: dict, lines: list[tuple[str, float]], small_caps_scale: float | None,
+                    anchor: str, centered: bool, top: float) -> None:
+    stroke_width = _num(_pick(layer, ["strokeWidth", "stroke_width"]), 0) * frame["scale"]
+    stroke = _pick(layer, ["stroke"], fallback="")
+    pad = 0.0
+    if isinstance(stroke, str) and stroke and stroke_width > 0:
+        align = str(_pick(layer, ["strokeAlign", "stroke_align"], fallback="outside"))
+        pad = stroke_width / 2 if align == "center" else stroke_width
+    letter_spacing = _num(_pick(layer, ["letterSpacing", "letter_spacing"]), 0) * frame["scale"]
+    x0, y0, x1, y1 = float("inf"), float("inf"), float("-inf"), float("-inf")
+    cursor = 0.0
+    for index, (line_text, line_height_px) in enumerate(lines):
+        width = _metric_line_width(line_text, size, small_caps_scale, font.get("advances")) + letter_spacing * max(0, len(line_text) - 1)
+        if anchor == "start":
+            line_x0, line_x1 = px, px + width
+        elif anchor == "end":
+            line_x0, line_x1 = px - width, px
+        else:
+            line_x0, line_x1 = px - width / 2, px + width / 2
+        if centered:
+            cap_factor = _centered_cap_factor(line_text, small_caps_scale)
+            baseline = py + size * font["capRatio"] * cap_factor * 0.5
+            line_y0 = baseline - size * font["capRatio"] * cap_factor
+            descender = 0.0 if small_caps_scale is not None or not _has_descender(text) else 0.22 * size
+            line_y1 = baseline + descender
+        else:
+            line_y = top + cursor
+            scale = max(1.0, small_caps_scale) if small_caps_scale is not None else 1.0
+            line_y0, line_y1 = line_y - 0.02 * size, line_y + size * scale
+        x0, y0 = min(x0, line_x0), min(y0, line_y0)
+        x1, y1 = max(x1, line_x1), max(y1, line_y1)
+        cursor += line_height_px
+    x0, y0, x1, y1 = x0 - pad, y0 - pad, x1 + pad, y1 + pad
+    angle = _num(_pick(layer, ["rotate", "rotation"]), 0)
+    x0, y0, x1, y1 = _rotate_box(x0, y0, x1, y1, px, py, angle)
+    _add_text_box(state, frame, text, x0, y0, x1, y1)
+
+
 def _paragraph_style(state: State, layer: dict, frame: dict, font: dict, align: str) -> str:
     size = _num(_pick(layer, ["size", "fontSize", "font_size"]), 32) * frame["scale"]
     fill = str(_pick(layer, ["fill", "color"], fallback="#FFFFFF"))
@@ -674,6 +951,8 @@ def _render_wrapped_text(state: State, layer: dict, frame: dict, text: str, pref
     style = _paragraph_style(state, layer, frame, font, align)
     paragraphs = [_escape_xml(part).replace("\n", "<br/>") for part in re.split(r"\n{2,}", text)]
     paragraph_html = "".join(f'<p style="{style}">{part}</p>' for part in paragraphs)
+    size = _num(_pick(layer, ["size", "fontSize", "font_size"]), 32) * frame["scale"]
+    _record_wrapped_box(state, layer, frame, text, left, top, width, height, align, size)
     parts = ["overflow:hidden"]
     opacity = _num(_pick(layer, ["opacity"]), 1)
     if opacity != 1:
@@ -690,8 +969,37 @@ def _render_wrapped_text(state: State, layer: dict, frame: dict, text: str, pref
             "</foreignObject></g>")
 
 
+def _auto_size_spec(layer: dict) -> tuple[list[float], float]:
+    raw = _pick(layer, ["autoSize", "auto_size"])
+    record = _record(raw)
+    raw_sizes = raw if isinstance(raw, list) else (_pick(record, ["sizes", "steps"]) if record else None)
+    sizes = []
+    if isinstance(raw_sizes, list):
+        sizes = [float(value) for value in raw_sizes if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0]
+    if not sizes:
+        return [], 1.0
+    max_width = _num(_pick(record, ["maxWidth", "max_width"]), 1.0) if record else 1.0
+    return sorted(set(sizes), reverse=True), max_width if max_width > 0 else 1.0
+
+
+def _fitted_svg_size(layer: dict, frame: dict, text: str, base_size: float, split_words: bool,
+                     line_height: float, line_height_low: float, small_caps_scale: float | None,
+                     advances: list[float] | None) -> float:
+    sizes, max_width = _auto_size_spec(layer)
+    if not sizes:
+        return base_size
+    limit = _space_box(layer, frame)[2] * max_width
+    for candidate in sizes:
+        size = candidate * frame["scale"]
+        lines = _split_text_lines(text, split_words, size, line_height, line_height_low)
+        widest = max((_metric_line_width(line_text, size, small_caps_scale, advances) for line_text, _height in lines), default=0.0)
+        if widest <= limit + 1e-6:
+            return size
+    return sizes[-1] * frame["scale"]
+
+
 def _render_svg_text(state: State, layer: dict, frame: dict, text: str, prefix: str) -> str:
-    size = _num(_pick(layer, ["size", "fontSize", "font_size"]), 32) * frame["scale"]
+    base_size = _num(_pick(layer, ["size", "fontSize", "font_size"]), 32) * frame["scale"]
     font = _font_info(state, layer)
     fill = str(_pick(layer, ["fill", "color"], fallback="#FFFFFF"))
     px, py = _anchor_point(layer, frame, 0.5, 0.5)
@@ -700,12 +1008,15 @@ def _render_svg_text(state: State, layer: dict, frame: dict, text: str, prefix: 
     line_height_low = _num(_pick(layer, ["lineHeightLowercase", "line_height_lowercase"]), line_height)
     split_words = _bool_field(layer, ["splitWords", "split_words"])
     small_caps_scale = _small_caps_option(layer)
+    size = _fitted_svg_size(layer, frame, text, base_size, split_words, line_height, line_height_low,
+                            small_caps_scale, font.get("advances"))
     anchor = _svg_anchor(str(_pick(layer, ["align"], fallback="")), rx)
     transform = _rotation_transform(layer, frame)
     lines = _split_text_lines(text, split_words, size, line_height, line_height_low)
     total = sum(height for _, height in lines)
     centered = len(lines) == 1 and 0.25 < ry < 0.75
     top = py if centered else py - ry * total
+    _record_svg_box(state, layer, frame, text, px, py, size, font, lines, small_caps_scale, anchor, centered, top)
     colors, direction, gradient_height = _gradient_colors(layer)
     body = []
     cursor = 0.0
@@ -1163,6 +1474,7 @@ def compile_front_scene(loaded, model, lang: str = "en", extra_vars: dict | None
     frame = {"panelX": 0.0, "panelY": 0.0, "panelW": float(width), "panelH": float(height),
              "contentX": 0.0, "contentY": 0.0, "contentW": trim_w * dpi, "contentH": trim_h * dpi, "scale": dpi / 300}
     state = _state_for(loaded, cover, frame, extra_vars, lang, model, assets, fonts, "p0")
+    state.panel_key = "front"
     css: list[str] = []
     shared = cover.get("css")
     if isinstance(shared, str) and shared.strip():
@@ -1171,7 +1483,9 @@ def compile_front_scene(loaded, model, lang: str = "en", extra_vars: dict | None
     panel = _apply_front_image(loaded, cover, assets, panel)
     state.template["assets"] = {name: asset["data_url"] for name, asset in assets.items()}
     body = _render_panel(state, "front", panel, cover, frame, "p0", css)
-    return _assemble_scene(width, height, "front", state.defs, _font_face_css(fonts), css, [("p0", frame, body)])
+    scene = _assemble_scene(width, height, "front", state.defs, _font_face_css(fonts), css, [("p0", frame, body)])
+    scene["text_boxes"] = state.text_boxes
+    return scene
 
 
 def compile_wrap_scene(loaded, model, lang: str, platform: str, edition: str, pages: int, paper: str | None = None,
@@ -1209,11 +1523,16 @@ def compile_wrap_scene(loaded, model, lang: str, platform: str, edition: str, pa
         frame = frames[key]
         state.frame = frame
         state.prefix = f"p{index}"
+        state.panel_key = key
         panel = _record(cover.get(key)) or {}
         body = _render_panel(state, key, panel, cover, frame, f"p{index}", css)
         panels.append((f"p{index}", frame, body))
     scene = _assemble_scene(width, height, "wrap", state.defs, _font_face_css(fonts), css, panels,
                             platform=platform, edition=edition, paper=details["paper"], pages=pages)
+    warnings, errors = spec.safe_area_issues(details, state.text_boxes)
+    details["warnings"].extend(warnings)
+    details["errors"].extend(errors)
+    scene["text_boxes"] = state.text_boxes
     scene["details"] = details
     return scene
 

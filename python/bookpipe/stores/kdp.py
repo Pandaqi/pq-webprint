@@ -18,7 +18,7 @@ from pathlib import Path
 
 from ..errors import StoreError
 from . import categories as category_tables
-from . import guards, login
+from . import guards, login, web
 from .locales import locale_for
 
 KDP = "https://kdp.amazon.com"
@@ -99,8 +99,7 @@ def body_text(page) -> str:
 
 
 def paragraphs(text: str) -> str:
-    parts = [part.strip() for part in (text or "").split("\n") if part.strip()]
-    return "".join(f"<p>{part}</p>" for part in parts)
+    return web.paragraphs(text)
 
 
 def set_select(page, css: str, value: str) -> str:
@@ -789,6 +788,27 @@ def save_draft(page) -> None:
     print("  saved")
 
 
+def fill_release_date(page, entry: dict) -> None:
+    """Set a planned release date when the pricing form offers one."""
+    value = str(entry.get("release_date") or "")
+    if not value:
+        return
+    selectors = (
+        "#data-release-date", "input[name*='releaseDate']", "input[id*='release-date']",
+        "input[name*='release_date']", "input[name*='release-date']", "input[type='date']",
+    )
+    for selector in selectors:
+        box = page.locator(selector).first
+        if box.count() and box.is_visible():
+            box.fill(value)
+            box.dispatch_event("input")
+            box.dispatch_event("change")
+            pause(page, 400, 800)
+            print("  pricing: release date", value)
+            return
+    print("  pricing: no release date field on this page")
+
+
 def fill_pricing(page, entry: dict, locale: dict) -> None:
     """Set the 70% royalty and then the price for the home market."""
     market = locale.get("marketplace") or ""
@@ -812,6 +832,7 @@ def fill_pricing(page, entry: dict, locale: dict) -> None:
     if select_box.count() and select_box.first.is_checked():
         select_box.first.click()
         print("  pricing: KDP Select was on; turned it off")
+    fill_release_date(page, entry)
     save_draft(page)
     if price and box.count():
         print("  pricing: the page now shows", box.input_value() or "(empty)")
@@ -1060,6 +1081,7 @@ def fill_print_pricing(page, entry: dict, locale: dict, edition: str) -> None:
 
     enable_expanded_distribution(page)
     pause(page, 1000, 1400)
+    fill_release_date(page, entry)
     save_draft(page)
 
 

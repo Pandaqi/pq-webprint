@@ -32,10 +32,10 @@ config can build in both pipelines (see "Shared format with pq-webprint").
 | `store` | object or string | Store listing defaults, or a path to a `.storeconfig` sidecar. |
 | `injections` | array | Snippet list. |
 | `hooks` | object | Python hook module. A string, list or `{ "module": "hooks.py" }` is accepted; Python picks the first non-`.js` reference. |
-| `publish` | object | Platform editions and KDP create policy. |
+| `publish` | object | Platform editions and KDP create policy. `publish.kdp.releaseDate` and `publish.d2d.releaseDate` optionally override `metadata.releaseDate`. |
 
 Shared keys accepted by both loaders: `metadata` (`title`, `subtitle`,
-`author`, `language`, `description`, `keywords`, `publisher`), `content`
+`author`, `language`, `description`, `keywords`, `publisher`, `releaseDate`), `content`
 (`chapters`, `frontMatter`, `backMatter` with files, inline Markdown, HTML or
 text, or plain file path strings), `style` (including `css` and `cssFiles`),
 `features`, `strings`, `reader`, and `outputs` as a legacy alias for top-level
@@ -124,11 +124,11 @@ currencies come from `stores.locales` in the project file or
 | `theme` | `plain` | Theme name from the project, or `plain`. |
 | `trim` | `5.5x8.5in` | Page trim: `5.5x8.5in`, `half-letter`, `6x9in`, `letter`, `a4`, `a5`. |
 | `frontMatter` | `["title", "copyright", "toc"]` | Ordered names or objects with `type`, `template`, `heading`, `image`, `class`. |
-| `titlePage` | none | `{ "lines": [...] }` template lines under the title page heading. Tokens: `title`, `subtitle`, `author`, `series`, `seriesNumber`, `number`, `cycle`, `lang`, `language`, `metadata.*`, `source.*`, `strings.*`. |
+| `titlePage` | none | `{ "lines": [...] }` centered template lines under the title page heading. Each line is a string or `{ "text", "style" }` with `style` `plain`, `bold`, `italic` or `smallCaps`. Tokens: `title`, `subtitle`, `author`, `series`, `seriesNumber`, `number`, `cycle`, `lang`, `language`, `metadata.*`, `source.*`, `strings.*`. |
 | `runningHeaders` | `{ "enabled": true, "show": ["part", "chapter"], "outside": true }` | Running header switch and fields. |
 | `toc` | `{ "pageNumbers": true, "icons": false }` | Contents page switches. |
 | `pageNumbers` | `true` | Page numbers. |
-| `rectoStarts` | `["title", "toc", "part", "chapter:first"]` | Items that start on a right-hand page. |
+| `rectoStarts` | `["title", "toc", "part", "chapter"]` | Items that start on a right-hand page: `title`, `copyright`, `toc`, `part`, `poem`, `chapter` (every chapter, including unnumbered chapters and design lessons) or `chapter:first` (first chapter of each part only). When an item would start on a left-hand page, a blank filler page is added before it. |
 | `dropCaps` | `true` | First-paragraph drop cap. |
 | `chapterDividers` | `true` | Chapter divider image. |
 | `sceneBreaks` | `true` | Scene break markers. |
@@ -144,7 +144,7 @@ currencies come from `stores.locales` in the project file or
 | --- | --- | --- |
 | `theme` | `plain` | Theme name, or `plain`. |
 | `frontMatter` | `["title", "copyright"]` | Front matter names or objects. |
-| `titlePage` | none | `{ "lines": [...] }` template lines under the title page heading (same tokens as PDF). |
+| `titlePage` | none | `{ "lines": [...] }` centered template lines under the title page heading (same tokens and line styles as PDF). |
 | `toc` | `{ "depth": 2, "visible": true }` | Navigation depth and contents visibility. |
 | `cover` | `true` | Embed the cover image. |
 | `embedFonts` | `false` | Embed configured fonts. |
@@ -167,8 +167,10 @@ currencies come from `stores.locales` in the project file or
 | `front`, `back`, `spine` | theme | Theme overrides, or design panels with `background`, `layers` and optional `html`. Text layers support `stroke`, `strokeWidth`, `strokeAlign`, `glow: { color, blur }`; centered single-line text uses the font's cap height for optical centering in both engines. |
 | `dpi`, `trim`, `pages`, `image`, `blurb`, `lossless` | - | Front/wrap render settings. `pages` sets wrap page count; `trim` overrides `pdf.trim`. |
 | `assets`, `fonts`, `vars` | - | Named images, font files and template variables for the design. |
-| `targets` | built-in tables | Per-platform and per-edition overrides: `spinePerPage`, `spineExtra`, `bleedX`, `bleedY`, `minPages`, `maxPages`, `spineTextMinPages`, `papers`, `defaultPaper`, `safe`, `barcode`, `fileName`, `fileKey`. A target for a new platform/edition starts from generic defaults, so new stores need no code. Default wrap names are `<edition>-wraparound.pdf` (kdp) and `<edition>-wraparound-<platform>.pdf`; `fileName`/`fileKey` override the base name and manifest key. |
+| `targets` | built-in tables | Per-platform and per-edition overrides: `spinePerPage`, `spineExtra`, `bleedX`, `bleedY`, `wrap`, `hinge`, `minPages`, `maxPages`, `spineTextMinPages`, `papers`, `defaultPaper`, `safe`, `spineMargin`, `strict`, `barcode`, `fileName`, `fileKey`. KDP targets are strict (text in a margin stops the build); D2D and generic targets warn only. Text boxes are checked while the wrap scene compiles; tolerance is 0.002 in. Default wrap names are `<edition>-wraparound.pdf` (kdp) and `<edition>-wraparound-<platform>.pdf`; `fileName`/`fileKey` override the base name and manifest key. |
 | `content.chapterMeta` | - | Rules `{ "param", "template" }` that render Markdown frontmatter values as chapter metadata; frontmatter is removed from output and kept in `Chapter.params`. |
+
+Text layers support opt-in `autoSize: { "sizes": [225, 195, 175], "maxWidth": 0.84 }` (or a `sizes` array) that picks the first stepped font size whose widest line fits the content width fraction. Without it, wrap checks only flag safe-area/spine overflow and suggest reducing the size or adding `autoSize`.
 
 A design cover (`front`/`back`/`spine` panels, layers or `targets`) builds at
 any listed `pdf.trim` and uses the target table for measurements. Plain theme
@@ -233,12 +235,15 @@ Hooks affect local files only and cannot change store safety rules.
 
 ```json
 "publish": {
-  "kdp": { "editions": ["ebook", "paperback", "hardcover"], "allowCreateNew": false },
-  "d2d": { "editions": ["ebook", "paperback"] }
+  "kdp": { "editions": ["ebook", "paperback", "hardcover"], "allowCreateNew": false, "releaseDate": "2030-06-01" },
+  "d2d": { "editions": ["ebook", "paperback"], "releaseDate": "2030-06-15" }
 }
 ```
 
-`allowCreateNew` permits a new KDP eBook when the title is not on the
+`publish.kdp.releaseDate` and `publish.d2d.releaseDate` override
+`metadata.releaseDate` (`YYYY-MM-DD`); both fall back to today when missing.
+The date feeds PDF/EPUB metadata, copyright years, the listing and store fill
+fields. `allowCreateNew` permits a new KDP eBook when the title is not on the
 bookshelf. Existing entries are always opened; `--create` overrides it for one
 run. D2D has no hardcover.
 
@@ -249,12 +254,13 @@ Under `languages.<lang>.store`:
 | Key | Meaning |
 | --- | --- |
 | `title`, `subtitle`, `author`, `cycle` | Store title data. |
-| `description` | HTML string, or `{ "file": "...", "format": "html\|text\|markdown" }`. |
+| `description` | HTML string, `{ "file": "...", "format": "html\|text\|markdown" }`, or `{ "template": "...", "format": "html\|text\|markdown", "values": { "name": "value" } }`. Tokens use `{{name}}` and are HTML-escaped when substituted into an HTML template; `---` becomes an em dash and `_text_` becomes italics. Built-in tokens: `title`, `subtitle`, `author`, `series`, `seriesNumber`/`number`, `blurb`/`descriptionBlurb`, `shortBlurb`, `publisher`, `language`. |
+| `descriptionBlurb` | Long unique blurb for this book. It fills `{{descriptionBlurb}}` and `{{blurb}}` in a description template. Falls back to the book blurb. |
 | `keywords` | Keyword list. |
 | `keywordsByPlatform` | Per-platform keyword overrides (`kdp`, `d2d`). |
 | `categories` | Category names, matched against configured category paths. |
 | `series` | `{ "title", "number" }`. |
-| `readingAge` | `{ "min", "max" }`. |
+| `readingAge` | `{ "min", "max" }`. D2D's create form needs this; `min: 9` maps to the `9-12` age range, `min: 13` and up maps to `13 and Up`. |
 | `publisher` | Publisher or imprint. |
 | `isbn` | `{ "paperback", "hardcover", "ebook" }`. |
 | `print` | `trimSize`, `bleed`, `paper`, `paperKdp`, `paperHardcover`, `coverFinish`. |
@@ -264,6 +270,15 @@ Under `languages.<lang>.store`:
 | `storeText` | Free-form store strings for a theme or plugin. |
 
 ## Project file
+
+The project file sits at the project root. It also anchors the shared store
+browser profile (`.publish-profile/`), so every book in the project uses the
+same store login. Without a project file each book config folder is its own
+project root and gets a separate browser profile and login.
+
+When you add or move `bookpipe.project.json` to a higher folder, move the old
+`.publish-profile/` from the old root (for example a book folder) to the new
+project root. The saved login then stays in use; no new login is needed.
 
 ```json
 {
@@ -313,13 +328,16 @@ Under `languages.<lang>.store`:
 
 - `<outputDir>/<id>/manifest.json`: output files, page counts, sizes, hashes,
   geometry and stage fingerprints.
-- `<outputDir>/<id>/publish.json`: generated listing. A mismatch with the
-  config stops `fill`; a changed listed file stops `build`.
+- `<outputDir>/<id>/publish.json`: generated listing, including planned
+  `release_date` (global) and `release_dates` (per platform), plus per-platform
+  `release_date` in fill entries. A mismatch with the config stops `fill`; a
+  changed listed file stops `build`.
 - `<outputDir>/.publish-state.json`: sorted `book:lang:d2d:edition` keys at
   the D2D review page.
 - `<outputDir>/.kdp-state.json`: `book:lang` to `{ "ebook", "paperback",
   "hardcover" }` KDP ids. Old per-format keys keep their eBook id on first
   load.
 
-Store cookies live in the browser profile (`.publish-profile/` by default).
-Never put cookies or profiles in configs or Git.
+Store cookies live in the shared browser profile at the project root
+(`.publish-profile/` by default). Never put cookies or profiles in configs or
+Git; ignore `.publish-profile/` in `.gitignore`.

@@ -57,6 +57,7 @@
 
 - One repository and one `.printconfig` format for the TypeScript package and the Python `bookpipe` package in `python/`: shared schema in `python/bookpipe/config/schema.json`, shared conformance fixtures in `fixtures/`, `formatVersion`/`version`, top-level `pdf`/`epub`/`reader` blocks with legacy `outputs.*` aliases, `source` content adapters, `languages` overlays, `injections` snippets and cross-runtime `hooks` selection.
 - Node CLI `pq-webprint` (`validate`, `plan [--json]`, `build [--out DIR] [--lang CODE] [--format pdf,epub,reader]`) and CI workflow for both suites; the release workflow also publishes `bookpipe` to PyPI when a `PYPI_TOKEN` secret exists.
+- Python `bookpipe` puts every chapter on a right-hand page by default (`chapter:first` narrows this), builds store descriptions from templates with a per-book `descriptionBlurb`, updates existing Draft2Digital drafts in place with `--force`, and fills KDP/Kindle children's category paths, reading age and print/hardcover pricing.
 - Chapter controls: per-chapter `numbered`, `heading` and `layout: "centered"` (PDF page-centered content and EPUB centered blocks), plus `titlePage.lines` template lines for PDF and EPUB title pages.
 - `.printconfig`/`.webprintconfig` JSON format: metadata, chapters (files or inline), shared style/features, per-format `outputs`, `strings`, `locales`, `include`/`extends` inheritance with deep merge, locale chapter overlays, template interpolation and cycle errors.
 - JS hook modules (`beforeBuild`, `transformChapter`, `afterPdfPage`, `beforeEpub`) loaded in the browser or dynamically in Node; Node entry `@pandaqi/pq-webprint/config/node` loads configs, chapters, CSS, images and hooks from disk.
@@ -72,6 +73,7 @@
 - `pdf.fonts` and `epub.fonts` configure plain-theme fonts (PDF embeds and uses them, EPUB optionally embeds them).
 - Chapter Markdown frontmatter is stripped from output, exposed as `params`, and can render metadata lines through `content.chapterMeta`. A chapter title in frontmatter and/or a leading Markdown heading is recognized once; duplicate leading headings are removed automatically.
 - A shared cover parity fixture (`fixtures/cover/parity.printconfig`, `tests/shared/cover-parity.test.ts`) compiles the same config in TypeScript and Python and compares normalized front/wrap SVGs, geometry and wrap PDF page boxes.
+- Text layers support opt-in stepped `autoSize: { sizes, maxWidth }` fitting in both cover engines. Wrap safe-area checks flag overflow against panel safe areas and spine margins; KDP stops strict builds, D2D and generic targets warn, and messages suggest reducing size or adding `autoSize`.
 
 ### Markup helpers
 

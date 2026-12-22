@@ -3,7 +3,7 @@ import {
 } from "./geometry";
 import { asRecord, boolField, numField, pickField, renderTemplate, strField } from "./template";
 import { buildSvgGradient, escapeXml, renderTextLayer } from "./scene-text";
-import type { AssetInfo, CoverConfig, LayerContext } from "./types";
+import type { AssetInfo, CoverConfig, CoverTextBox, LayerContext } from "./types";
 
 const round = (value: number): number => Math.round(value * 100) / 100;
 
@@ -14,6 +14,8 @@ export interface RenderState
     prefix: string;
     defs: string[];
     counter: { value: number };
+    panel: string;
+    textBoxes: CoverTextBox[];
 }
 
 const assetOf = (context: LayerContext, name: string): AssetInfo =>
@@ -224,7 +226,10 @@ export const renderElement = (layer: object, state: RenderState): string =>
 {
     const type = detectLayerType(layer);
     if(type === "image") { return renderImage(layer, state); }
-    if(type === "text") { return renderTextLayer({ layer, frame: state.frame, context: state.context, prefix: state.prefix, defs: state.defs }); }
+    if(type === "text")
+    {
+        return renderTextLayer({ layer, frame: state.frame, context: state.context, prefix: state.prefix, defs: state.defs, panel: state.panel, textBoxes: state.textBoxes });
+    }
     if(type === "rect" || type === "shape") { return renderRect(layer, state); }
     if(type === "html" || type === "rawHtml" || type === "rawhtml")
     {

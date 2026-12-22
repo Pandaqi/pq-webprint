@@ -38,7 +38,11 @@ BASE_TARGETS = {
             "spine_text_min_pages": 80,
             "papers": ("white", "cream", "groundwood"),
             "default_paper": "groundwood",
-            "safe": 0.25,
+            "safe": 0.125,
+            "spine_margin": 0.0625,
+            "wrap": 0.0,
+            "hinge": 0.0,
+            "strict": True,
             "barcode": {"width": 2.0, "height": 1.2, "from_bottom": 0.25, "from_trim_right": 0.25},
         },
         "hardcover": {
@@ -51,12 +55,14 @@ BASE_TARGETS = {
             "spine_text_min_pages": 80,
             "papers": ("white", "cream"),
             "default_paper": "white",
-            "safe": 0.635,
+            "safe": 0.125,
+            "spine_margin": 0.0625,
+            "wrap": 0.591,
+            "hinge": 0.4,
+            "strict": True,
             "barcode": {"width": 2.0, "height": 1.2, "from_bottom": 0.76, "from_trim_right": 0.25},
             "board_width": 5.697,
             "board_height": 8.736,
-            "wrap": 0.591,
-            "hinge": 0.4,
         },
     },
     "d2d": {
@@ -71,6 +77,10 @@ BASE_TARGETS = {
             "papers": ("white", "cream"),
             "default_paper": "cream",
             "safe": 0.25,
+            "spine_margin": 0.0625,
+            "wrap": 0.0,
+            "hinge": 0.0,
+            "strict": False,
             "barcode": {"width": 1.75, "height": 1.0, "from_bottom": 0.25, "from_trim_right": 0.25},
         },
     },
@@ -90,6 +100,10 @@ GENERIC_TARGET = {
     "papers": ("white", "cream"),
     "default_paper": "white",
     "safe": 0.25,
+    "spine_margin": 0.0625,
+    "wrap": 0.0,
+    "hinge": 0.0,
+    "strict": False,
     "barcode": dict(BARE_BARCODE),
 }
 
@@ -103,8 +117,8 @@ PAPER_ALIASES = {
 TARGET_KEYS = {
     "spinePerPage", "spine_per_page", "spineExtra", "spine_extra", "bleed", "bleedX", "bleed_x",
     "bleedY", "bleed_y", "minPages", "min_pages", "maxPages", "max_pages", "spineTextMinPages",
-    "spine_text_min_pages", "papers", "defaultPaper", "default_paper", "safe", "barcode",
-    "fileName", "file_name", "fileKey", "file_key",
+    "spine_text_min_pages", "papers", "defaultPaper", "default_paper", "safe", "spineMargin",
+    "spine_margin", "wrap", "hinge", "strict", "barcode", "fileName", "file_name", "fileKey", "file_key",
 }
 
 
@@ -202,6 +216,10 @@ def _apply_override(table: dict, override: dict | None) -> dict:
     result.setdefault("min_pages", 0)
     result.setdefault("spine_text_min_pages", 0)
     result.setdefault("safe", 0.25)
+    result.setdefault("spine_margin", 0.0625)
+    result.setdefault("wrap", 0.0)
+    result.setdefault("hinge", 0.0)
+    result.setdefault("strict", False)
     result.setdefault("default_paper", "white")
     if not isinstance(override, dict):
         return result
@@ -241,6 +259,18 @@ def _apply_override(table: dict, override: dict | None) -> dict:
     safe = override.get("safe")
     if _is_number(safe):
         result["safe"] = float(safe)
+    spine_margin = _first(override, "spineMargin", "spine_margin")
+    if _is_number(spine_margin):
+        result["spine_margin"] = float(spine_margin)
+    wrap = override.get("wrap")
+    if _is_number(wrap):
+        result["wrap"] = float(wrap)
+    hinge = override.get("hinge")
+    if _is_number(hinge):
+        result["hinge"] = float(hinge)
+    strict = override.get("strict")
+    if isinstance(strict, bool):
+        result["strict"] = strict
     barcode = override.get("barcode")
     if isinstance(barcode, dict):
         merged = dict(result["barcode"])
@@ -396,9 +426,83 @@ def wrap_details(
         "panel_width_in": panel_w,
         "panel_height_in": panel_h,
         "safe_in": float(table.get("safe", 0.25)),
+        "spine_margin_in": float(table.get("spine_margin", 0.0625)),
+        "hinge_in": float(table.get("hinge", 0.0)),
+        "wrap_in": float(table.get("wrap", 0.0)),
+        "strict": bool(table.get("strict", False)),
         "barcode": table.get("barcode") or dict(BARE_BARCODE),
         "warnings": warnings,
+        "errors": [],
     }
+
+
+def safe_areas(details: dict) -> dict[str, tuple[float, float, float, float]]:
+    panel_w = float(details["panel_width_in"])
+    panel_h = float(details["panel_height_in"])
+    spine = float(details["spine_in"])
+    width = float(details["width_in"])
+    height = float(details["height_in"])
+    bleed_x = float(details["bleed_x_in"])
+    bleed_y = float(details["bleed_y_in"])
+    safe = float(details.get("safe_in", 0.25))
+    spine_margin = float(details.get("spine_margin_in", 0.0625))
+    hinge = float(details.get("hinge_in", 0.0))
+    wrap = float(details.get("wrap_in", 0.0))
+    edition = details.get("edition")
+    if edition == "hardcover" and wrap > 0:
+        y0 = wrap + safe
+        y1 = height - wrap - safe
+        back = (wrap + safe, y0, panel_w - hinge, y1)
+        front = (panel_w + spine + hinge, y0, width - wrap - safe, y1)
+        spine_box = (panel_w + spine_margin, y0, panel_w + spine - spine_margin, y1)
+    else:
+        y0 = bleed_y + safe
+        y1 = height - bleed_y - safe
+        back = (bleed_x + safe, y0, panel_w - safe, y1)
+        front = (panel_w + spine + safe, y0, width - bleed_x - safe, y1)
+        spine_box = (panel_w + spine_margin, y0, panel_w + spine - spine_margin, y1)
+    return {"back": back, "spine": spine_box, "front": front}
+
+
+def _text_label(text: str) -> str:
+    label = " ".join(str(text or "").split())
+    return label if len(label) <= 32 else label[:29] + "..."
+
+
+def safe_area_issues(details: dict, boxes: list[dict]) -> tuple[list[str], list[str]]:
+    areas = safe_areas(details)
+    safe = float(details.get("safe_in", 0.25))
+    spine_margin = float(details.get("spine_margin_in", 0.0625))
+    warnings: list[str] = []
+    errors: list[str] = []
+    target = errors if details.get("strict") else warnings
+    for box in boxes:
+        panel = box.get("panel")
+        area = areas.get(panel)
+        if area is None:
+            continue
+        x0, y0, x1, y1 = area
+        label = _text_label(box.get("text", ""))
+        entries = (
+            ("left", x0 - float(box["x0"])),
+            ("right", float(box["x1"]) - x1),
+            ("top", y0 - float(box["y0"])),
+            ("bottom", float(box["y1"]) - y1),
+        )
+        for side, over in entries:
+            if over <= 0.002:
+                continue
+            if panel == "spine" and side in ("left", "right"):
+                target.append(
+                    f'spine text "{label}" enters the {side} spine margin by {over:.3f} in '
+                    f'(minimum {spine_margin:.3f} in); reduce the font size or add autoSize'
+                )
+            else:
+                target.append(
+                    f'{panel} text "{label}" crosses the {side} safe margin by {over:.3f} in '
+                    f'(minimum {safe:.3f} in); reduce the font size or add autoSize'
+                )
+    return warnings, errors
 
 
 def details(

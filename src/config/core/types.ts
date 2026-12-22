@@ -27,6 +27,15 @@ export interface PrintConfigMetadata
     rights?: string;
     edition?: string;
     cover?: string;
+    releaseDate?: string;
+}
+
+export type PrintConfigTitleLineStyle = "plain" | "bold" | "italic" | "smallCaps";
+
+export interface PrintConfigTitlePageLine
+{
+    text: string;
+    style?: PrintConfigTitleLineStyle;
 }
 
 export interface PrintConfigChapter
@@ -178,7 +187,7 @@ export interface PrintConfigPdf
     inlineCss?: string;
     margins?: { outer?: number; inner?: number; top?: number; bottom?: number };
     frontMatter?: (string | Record<string, object>)[];
-    titlePage?: { lines?: string[] };
+    titlePage?: { lines?: (string | PrintConfigTitlePageLine)[] };
     runningHeaders?: Record<string, object>;
     rectoStarts?: string[];
     dropCaps?: boolean;
@@ -201,7 +210,7 @@ export interface PrintConfigEpub
     pageWidth?: number;
     pageHeight?: number;
     frontMatter?: (string | Record<string, object>)[];
-    titlePage?: { lines?: string[] };
+    titlePage?: { lines?: (string | PrintConfigTitlePageLine)[] };
     embedFonts?: boolean;
     splitLevel?: number;
     dropCaps?: boolean;

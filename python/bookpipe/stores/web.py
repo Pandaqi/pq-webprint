@@ -37,6 +37,22 @@ PASTE_EDITOR = """
 }
 """
 
+BLOCK_HTML = re.compile(r"<(?:p|div|ul|ol|h[1-6]|blockquote)\b", re.I)
+
+
+def is_block_html(text: str) -> bool:
+    """True when text already holds block-level HTML tags."""
+    return bool(BLOCK_HTML.search(text or ""))
+
+
+def paragraphs(text: str) -> str:
+    """Keep block HTML as it is; wrap plain lines in paragraphs."""
+    text = text or ""
+    if is_block_html(text):
+        return text
+    parts = [part.strip() for part in text.split("\n") if part.strip()]
+    return "".join(f"<p>{part}</p>" for part in parts)
+
 
 def page_text(page) -> str:
     try:
@@ -66,9 +82,12 @@ def fill_field(page, selectors: list[str], value: str, rich: bool = False) -> st
                 elif item.evaluate("el => el.isContentEditable"):
                     # A rich text editor must receive HTML, not literal tags.
                     if rich:
-                        markup = "".join(
-                            f"<p>{part.strip()}</p>" for part in value.split("\n") if part.strip()
-                        )
+                        if is_block_html(value):
+                            markup = value
+                        else:
+                            markup = "".join(
+                                f"<p>{part.strip()}</p>" for part in value.split("\n") if part.strip()
+                            )
                     else:
                         markup = html_lib.escape(value).replace("\n", "<br>")
                     if item.evaluate("el => !!el.closest('.ck-editor')"):

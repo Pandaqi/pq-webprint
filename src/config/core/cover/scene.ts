@@ -1,12 +1,11 @@
 import { coverDpi, parseTrim, pixelSize, wrapDetails, type PanelFrame, type TrimSize } from "./geometry";
-import { bytesToDataUrl, readFontCapRatio, readImageSize } from "./image";
+import { bytesToDataUrl, readFontAdvances, readFontCapRatio, readImageSize } from "./image";
 import { escapeXml, buildSvgGradient } from "./scene-text";
 import { foreignObjectMarkup, htmlTemplateContext, renderElement, type RenderState } from "./scene-layers";
-import { asRecord, boolField, buildCoverContext, numField, pickField, readField, renderTemplate, resolveLayerFields, strField } from "./template";
+import { asRecord, boolField, buildCoverContext, numField, pickField, readField, renderTemplate, resolveLayerFields, safeAreaIssues, strField } from "./template";
 import type {
-    AssetInfo, CoverConfig, CoverScene, CoverValue, FontInfo, LayerContext, LoadBytes, LoadText, WrapDetails,
+    AssetInfo, CoverConfig, CoverScene, CoverTextBox, CoverValue, FontInfo, LayerContext, LoadBytes, LoadText, WrapDetails,
 } from "./types";
-
 export interface CompileSceneOptions
 {
     config: object;
@@ -17,12 +16,10 @@ export interface CompileSceneOptions
     loadBytes: LoadBytes;
     loadText?: LoadText;
 }
-
 const defaultLoadText = async (): Promise<string> =>
 {
     throw new Error("This cover config needs a text loader");
 };
-
 const wrapMergeKeys = ["editions", "platforms", "paper", "pages", "lossless", "targets", "wrap", "front", "back", "spine", "dpi", "trim"];
 
 const copyMissing = (target: CoverConfig, source: CoverConfig, keys: string[]): void =>
@@ -149,7 +146,7 @@ const loadFonts = async (cover: CoverConfig, loadBytes: LoadBytes): Promise<Reco
             const dataUrl = bytesToDataUrl(bytes, FONT_MIMES[format] ?? "font/ttf");
             if(!dataUrl) { throw new Error(`Could not load cover font '${name}': ${entry.ref}`); }
             result[name] = { family: entry.family, ref: entry.ref, weight: entry.weight, style: entry.style, format, dataUrl,
-                capRatio: readFontCapRatio(bytes) };
+                capRatio: readFontCapRatio(bytes), advances: readFontAdvances(bytes) };
         }
     }
     return result;
@@ -342,6 +339,7 @@ const renderPanel = async (
     prefix: string,
     css: string[],
     loadText: LoadText,
+    textBoxes: CoverTextBox[],
 ): Promise<string> =>
 {
     const panelContext: LayerContext = { ...context, panel };
@@ -355,7 +353,7 @@ const renderPanel = async (
         body.push(`<g style="isolation:isolate">${foreignObjectMarkup({ html: rawHtml, left: frame.panelX, top: frame.panelY, width: frame.panelW, height: frame.panelH, style })}</g>`);
         return `<g clip-path="url(#${prefix}-panel)" style="isolation:isolate">${body.join("")}</g>`;
     }
-    const state: RenderState = { frame, context: panelContext, prefix, defs, counter };
+    const state: RenderState = { frame, context: panelContext, prefix, defs, counter, panel: key, textBoxes };
     for(const rawLayer of panelLayers(panel, cover, key))
     {
         const layer = resolveLayerFields(rawLayer as CoverValue, panelContext.template) as object;
@@ -440,26 +438,25 @@ export const compileFrontScene = async (options: CompileSceneOptions): Promise<C
     baseCoverCss(cover, css);
     const loadText = options.loadText ?? defaultLoadText;
     const panel = await applyFrontImage(cover, context, options, panelOf(cover, "front"));
-    const body = await renderPanel("front", panel, cover, frame, context, defs, counter, "p0", css, loadText);
-    return assembleScene({
+    const textBoxes: CoverTextBox[] = [];
+    const body = await renderPanel("front", panel, cover, frame, context, defs, counter, "p0", css, loadText, textBoxes);
+    const scene = assembleScene({
         width, height, kind: "front", defs, fontCss: fontFaceCss(context.fonts), css,
         panels: [{ prefix: "p0", frame, body }],
     });
+    scene.textBoxes = textBoxes;
+    return scene;
 };
 
-export const compileWrapScene = async (
-    options: CompileSceneOptions & { platform: string; edition: string; paper?: string },
-): Promise<CoverScene> =>
+export const compileWrapScene = async (options: CompileSceneOptions & { platform: string; edition: string; paper?: string }): Promise<CoverScene> =>
 {
     const cover = coverBlock(options.config, options.cover);
     const dpi = coverDpi(cover);
     const trim = trimOf(options.config, cover);
     const pages = options.pages ?? numField(cover, ["pages"], 0);
     if(!(pages > 0)) { throw new Error("A wraparound needs a page count (cover.pages or the built interior PDF)"); }
-    const details: WrapDetails = wrapDetails({
-        platform: options.platform, edition: options.edition, pages, trim,
-        paper: options.paper, cover, config: options.config, locale: options.locale,
-    });
+    const details: WrapDetails = wrapDetails({ platform: options.platform, edition: options.edition, pages, trim,
+        paper: options.paper, cover, config: options.config, locale: options.locale });
     const { context } = await buildLayerContext(options, cover, options.config);
     const width = pixelSize(details.widthIn, dpi);
     const height = pixelSize(details.heightIn, dpi);
@@ -484,16 +481,19 @@ export const compileWrapScene = async (
     const loadText = options.loadText ?? defaultLoadText;
     const panels: { prefix: string; frame: PanelFrame; body: string }[] = [];
     const keys: ("back" | "spine" | "front")[] = ["back", "spine", "front"];
+    const textBoxes: CoverTextBox[] = [];
     for(let index = 0; index < keys.length; index++)
     {
         const key = keys[index];
         const frame = frames[key];
         const panel = panelOf(cover, key);
-        const body = await renderPanel(key, panel, cover, frame, context, defs, counter, `p${index}`, css, loadText);
+        const body = await renderPanel(key, panel, cover, frame, context, defs, counter, `p${index}`, css, loadText, textBoxes);
         panels.push({ prefix: `p${index}`, frame, body });
     }
-    return assembleScene({
-        width, height, kind: "wrap", defs, fontCss: fontFaceCss(context.fonts), css, panels,
-        platform: options.platform, edition: options.edition, paper: details.paper, pages,
-    });
+    const safety = safeAreaIssues(details, textBoxes);
+    details.warnings.push(...safety.warnings);
+    details.errors.push(...safety.errors);
+    const scene = assembleScene({ width, height, kind: "wrap", defs, fontCss: fontFaceCss(context.fonts), css, panels,
+        platform: options.platform, edition: options.edition, paper: details.paper, pages });
+    return Object.assign(scene, { textBoxes, safety });
 };

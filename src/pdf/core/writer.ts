@@ -175,6 +175,11 @@ export const serializePdfDocument = (doc: PdfDocument): Uint8Array =>
     if(doc.metadata.author) { infoParts.push(`/Author ${writer.string(doc.metadata.author, 3)}`); }
     if(doc.metadata.subject) { infoParts.push(`/Subject ${writer.string(doc.metadata.subject, 3)}`); }
     if(doc.metadata.keywords) { infoParts.push(`/Keywords ${writer.string(doc.metadata.keywords, 3)}`); }
+    if(doc.metadata.creationDate)
+    {
+        const stamp = doc.metadata.creationDate.replace(/-/g, "");
+        infoParts.push(`/CreationDate ${writer.string(`D:${stamp}000000Z`, 3)}`);
+    }
     write(`<< ${infoParts.join(" ")} >>\n`);
     endObject();
 

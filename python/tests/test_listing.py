@@ -233,5 +233,99 @@ class ListingDriftTests(unittest.TestCase):
             self.assertEqual(existing["languages"]["en"]["title"], "The Small Lantern")
 
 
+class DescriptionTemplateTests(unittest.TestCase):
+    def test_template_fills_builtin_and_custom_values_with_escaping(self):
+        value = {
+            "template": "<b>{{descriptionBlurb}}</b>\n\n<b>{{title}}</b> is <b>Volume {{seriesNumber}}</b> of <b>{{disk}}</b>.",
+            "values": {"disk": "The Handheld Disk"},
+        }
+        text = listing_generate.resolve_text(
+            None,
+            "en",
+            value,
+            {"descriptionBlurb": "A & B", "title": "Clash of Cheaters", "seriesNumber": 8},
+        )
+        self.assertEqual(
+            text,
+            "<b>A &amp; B</b>\n\n<b>Clash of Cheaters</b> is <b>Volume 8</b> of <b>The Handheld Disk</b>.",
+        )
+
+    def test_markdown_format_keeps_bold_and_escapes_text(self):
+        value = {
+            "template": "**{{title}}** is _{{blurb}}_",
+            "format": "markdown",
+        }
+        text = listing_generate.resolve_text(
+            None, "en", value, {"title": "A & B", "blurb": "x < y"}
+        )
+        self.assertEqual(text, "<p><b>A &amp; B</b> is <i>x &lt; y</i></p>")
+
+    def test_html_template_keeps_house_typography_and_italics(self):
+        value = {"template": "<b>{{descriptionBlurb}}</b>", "format": "html"}
+        text = listing_generate.resolve_text(
+            None,
+            "en",
+            value,
+            {"descriptionBlurb": "Inside _Guns Drawn_, leaders---until <end> & more"},
+        )
+        self.assertEqual(
+            text,
+            "<b>Inside <i>Guns Drawn</i>, leaders\u2014until &lt;end&gt; &amp; more</b>",
+        )
+
+    def test_default_recto_starts_every_chapter(self):
+        from bookpipe.config.defaults import DEFAULTS
+
+        self.assertEqual(
+            DEFAULTS["pdf"]["rectoStarts"], ["title", "toc", "part", "chapter"]
+        )
+
+
+class RectoPlanTests(unittest.TestCase):
+    def _entries(self):
+        from types import SimpleNamespace
+
+        return [
+            {"chapters": [SimpleNamespace(number=1), SimpleNamespace(number=2)]},
+            {"chapters": [SimpleNamespace(number=3), SimpleNamespace(number=4)]},
+        ]
+
+    def _events(self):
+        return [
+            ("logo", 1),
+            ("title", 2),
+            ("toc", 4),
+            ("story", 1, 5),
+            ("chapter", 1, 1, 6),
+            ("chapter", 1, 2, 9),
+            ("story", 2, 11),
+            ("chapter", 2, 3, 13),
+            ("chapter", 2, 4, 16),
+        ]
+
+    def test_chapter_first_only_keeps_first_chapter_of_each_part_recto(self):
+        from bookpipe.render.pdf import plan_recto
+
+        fillers, numbers, planned = plan_recto(
+            self._events(), self._entries(), ["chapter:first"]
+        )
+        self.assertEqual(fillers, {"chapter-1-1", "chapter-2-3"})
+        self.assertEqual(numbers[(1, 1)], 7)
+        self.assertEqual(numbers[(1, 2)], 10)
+        self.assertEqual(numbers[(2, 3)], 15)
+        self.assertEqual(numbers[(2, 4)], 18)
+        self.assertEqual(planned, [1, 2, 4, 5, 7, 10, 12, 15, 18])
+
+    def test_empty_recto_starts_adds_no_fillers(self):
+        from bookpipe.render.pdf import plan_recto
+
+        fillers, numbers, planned = plan_recto(
+            self._events(), self._entries(), []
+        )
+        self.assertEqual(fillers, set())
+        self.assertEqual(numbers, {(1, 1): 6, (1, 2): 9, (2, 3): 13, (2, 4): 16})
+        self.assertEqual(planned, [1, 2, 4, 5, 6, 9, 11, 13, 16])
+
+
 if __name__ == "__main__":
     unittest.main()

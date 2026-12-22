@@ -138,6 +138,7 @@
           "font": "heading",
           "x": 0.5,
           "y": 0.5,
+          "anchorY": 0.5,
           "size": 28,
           "fill": "#ffeecc",
           "rotate": 90,

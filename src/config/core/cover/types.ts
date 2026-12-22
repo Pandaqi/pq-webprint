@@ -20,6 +20,8 @@ export interface CoverScene
     edition?: string;
     paper?: string;
     pages?: number;
+    textBoxes?: CoverTextBox[];
+    safety?: CoverSafety;
 }
 
 export interface CoverTargetOverride
@@ -34,6 +36,10 @@ export interface CoverTargetOverride
     spineTextMinPages?: number;
     papers?: string[];
     safe?: number;
+    spineMargin?: number;
+    wrap?: number;
+    hinge?: number;
+    strict?: boolean;
     barcode?: { width: number; height: number; fromBottom: number; fromTrimRight: number };
     defaultPaper?: string;
     fileName?: string;
@@ -51,6 +57,10 @@ export interface CoverTargetTable
     spineTextMinPages: number;
     papers: string[];
     safe: number;
+    spineMargin: number;
+    wrap: number;
+    hinge: number;
+    strict: boolean;
     barcode: { width: number; height: number; fromBottom: number; fromTrimRight: number };
     defaultPaper: string;
     fileName?: string;
@@ -70,7 +80,29 @@ export interface WrapDetails
     bleedYIn: number;
     panelWidthIn: number;
     panelHeightIn: number;
+    safeIn: number;
+    spineMarginIn: number;
+    wrapIn: number;
+    hingeIn: number;
+    strict: boolean;
     warnings: string[];
+    errors: string[];
+}
+
+export interface CoverTextBox
+{
+    panel: string;
+    text: string;
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+}
+
+export interface CoverSafety
+{
+    warnings: string[];
+    errors: string[];
 }
 
 export interface CoverBuildFile
@@ -115,6 +147,7 @@ export interface FontInfo
     format: string;
     dataUrl: string;
     capRatio: number;
+    advances?: number[];
 }
 
 export interface LayerContext

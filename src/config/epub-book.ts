@@ -1,6 +1,6 @@
 import { buildFixedLayoutEpub, buildReflowableEpub } from "../epub";
 import type { FixedLayoutEpubOptions, ReflowableEpubOptions } from "../epub";
-import { interpolateTemplate } from "./core/merge";
+import { interpolateTemplate, resolveReleaseDate } from "./core/merge";
 import type { ResolvedBook } from "./core/types";
 
 const resolveIdentifier = (book: ResolvedBook): string =>
@@ -18,6 +18,7 @@ const resolveMetadata = (book: ResolvedBook): Record<string, string> =>
     if(meta.keywords && meta.keywords.length > 0) { extra.subject = meta.keywords.join(", "); }
     if(meta.subtitle) { extra["title-subtitle"] = meta.subtitle; }
     if(meta.edition) { extra.edition = meta.edition; }
+    extra.date = resolveReleaseDate(meta, book.config.publish);
     for(const [key, value] of Object.entries(book.config.outputs?.epub?.metadata ?? {}))
     {
         extra[key] = interpolateTemplate(value, meta, book.strings);

@@ -11,10 +11,9 @@ import html
 import re
 import shutil
 import zipfile
-from datetime import date
 from pathlib import Path
 
-from .. import injections
+from .. import injections, release
 from ..config.loader import LoadedConfig
 from ..errors import BuildError
 from ..hooks import HookContext, load_hooks
@@ -42,10 +41,17 @@ nav ol, nav ul {{ list-style: none; margin: 0; padding-left: 1.2em; }}
 nav h1 {{ page-break-before: avoid; break-before: avoid; text-align: left; }}
 .title-page {{ text-align: center; margin-top: 15%; }}
 .title-page p, .bundle-blurb p, .story-start p, .story-meta p, .copyright-page p {{ text-indent: 0; }}
+.title-page p {{ text-align: center; }}
 .title-page h1 {{ page-break-before: avoid; break-before: avoid; }}
-.title-page .cycle {{ font-size: 1.1em; font-style: italic; margin: 0 0 2em; }}
-.title-page .title-lines {{ margin: 0 0 1.4em; }}
-.title-page .title-line {{ margin: 0; font-size: 0.95em; letter-spacing: 0.06em; line-height: 1.5; text-indent: 0; }}
+.title-page .cycle {{ font-size: 1.05em; font-style: italic; margin: 0 0 1.6em; }}
+.title-page .title-lines {{ margin: 0 0 1.3em; }}
+.title-page .title-line {{ margin: 0; font-size: 0.95em; line-height: 1.5; text-indent: 0; }}
+.title-page .title-line-plain {{ letter-spacing: 0.06em; padding-left: 0.06em; }}
+.title-page .title-line-smallcaps {{ font-variant: small-caps; letter-spacing: 0.08em; padding-left: 0.08em; }}
+.title-page .title-line-italic {{ font-style: italic; letter-spacing: 0.02em; padding-left: 0.02em; }}
+.title-page .title-line-bold {{ font-weight: bold; letter-spacing: 0.02em; padding-left: 0.02em; }}
+.title-page .site {{ margin: 0 0 0.7em; font-size: 0.9em; letter-spacing: 0.12em; padding-left: 0.12em; text-transform: uppercase; }}
+.title-page .author {{ margin: 0; font-size: 1.05em; font-weight: bold; letter-spacing: 0.02em; padding-left: 0.02em; }}
 .chapter-center {{ text-align: center; margin: 2em auto; }}
 .chapter-center p {{ text-indent: 0; text-align: center; }}
 .chapter-center img {{ display: block; margin: 0 auto; }}
@@ -131,7 +137,7 @@ def make_epub_markdown(
 
     if "copyright" in front_types:
         lines.append("::: {.copyright-page}")
-        year = date.today().year
+        year = release.release_year(loaded)
         for line in info.get("copyright") or []:
             try:
                 text = line.format(year=year, author=model.author, title=model.title)
@@ -147,21 +153,23 @@ def make_epub_markdown(
         lines.append("::: {.title-page}")
         lines.append(f"# {title} {{.unlisted}}")
         lines.append("")
-        title_lines = common.title_page_lines(loaded, model, config)
+        title_lines = common.title_page_entries(loaded, model, config)
         if title_lines:
             lines.append('<div class="title-lines">')
-            for line in title_lines:
-                lines.append(f'<p class="title-line">{html.escape(line)}</p>')
+            for line, line_style in title_lines:
+                lines.append(
+                    f'<p class="{common.title_line_class(line_style)}">{html.escape(line)}</p>'
+                )
             lines.append("</div>")
             lines.append("")
         if model.cycle:
             lines.append(f'<p class="cycle">{html.escape(model.cycle)}</p>')
             lines.append("")
         if site:
-            lines.append(f"*{site}*")
+            lines.append(f'<p class="site">{html.escape(site)}</p>')
             lines.append("")
         if author_details and model.author:
-            lines.append(f"**{model.author}**")
+            lines.append(f'<p class="author">{html.escape(model.author)}</p>')
         if model.blurb.strip():
             lines.append("")
             lines.append("::: {.bundle-blurb}")
@@ -366,9 +374,9 @@ def build_epub(
         "--metadata", f"toc-title={info['toc_label']}",
         "--metadata", f"author={model.author}",
         "--metadata", f"lang={model.lang}",
-        "--metadata", f"date={date.today().isoformat()}",
+        "--metadata", f"date={release.release_date(loaded)}",
         "--metadata", f"publisher={info.get('site') or model.author}",
-        "--metadata", f"rights=Copyright {date.today().year} {model.author}",
+        "--metadata", f"rights=Copyright {release.release_year(loaded)} {model.author}",
     ]
     if plain_blurb:
         metadata += ["--metadata", f"description={plain_blurb}"]

@@ -1,5 +1,5 @@
 import { PdfDocument, type PdfPage } from "../pdf";
-import { interpolateTemplate } from "./core/merge";
+import { interpolateTemplate, resolveReleaseDate } from "./core/merge";
 import {
     abbreviateText, embedBookImages, embedImageBytes, pdfMeasure, renderChapters, resolvePdfSettings,
     type PdfSettings,
@@ -167,6 +167,7 @@ const setupMetadata = (doc: PdfDocument, book: ResolvedBook): void =>
     doc.metadata.subject = meta.description;
     doc.metadata.keywords = meta.keywords?.join(", ");
     doc.metadata.creator = "pq-webprint";
+    doc.metadata.creationDate = resolveReleaseDate(meta, book.config.publish);
     const encryption = book.config.outputs?.pdf?.encryption;
     if(encryption) { doc.setEncryption(encryption); }
 };

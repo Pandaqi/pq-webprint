@@ -21,7 +21,8 @@ const PAPER_ALIASES: Record<string, string> = { white: "white", cream: "cream", 
 const TARGET_FIELDS = [
     "spinePerPage", "spine_per_page", "spineExtra", "spine_extra", "bleed", "bleedX", "bleed_x", "bleedY", "bleed_y",
     "minPages", "min_pages", "maxPages", "max_pages", "spineTextMinPages", "spine_text_min_pages", "papers",
-    "defaultPaper", "default_paper", "safe", "barcode", "fileName", "file_name", "fileKey", "file_key",
+    "defaultPaper", "default_paper", "safe", "spineMargin", "spine_margin", "wrap", "hinge", "strict",
+    "barcode", "fileName", "file_name", "fileKey", "file_key",
 ];
 
 export const parseTrim = (value: string | undefined): TrimSize =>
@@ -45,7 +46,11 @@ const BASE_TARGETS: Record<string, Record<string, CoverTargetTable>> = {
             maxPages: { white: 828, cream: 776, groundwood: 812 },
             spineTextMinPages: 80,
             papers: ["white", "cream", "groundwood"],
-            safe: 0.25,
+            safe: 0.125,
+            spineMargin: 0.0625,
+            wrap: 0,
+            hinge: 0,
+            strict: true,
             barcode: { width: 2.0, height: 1.2, fromBottom: 0.25, fromTrimRight: 0.25 },
             defaultPaper: "groundwood",
         },
@@ -58,7 +63,11 @@ const BASE_TARGETS: Record<string, Record<string, CoverTargetTable>> = {
             maxPages: { white: 550, cream: 550 },
             spineTextMinPages: 80,
             papers: ["white", "cream"],
-            safe: 0.635,
+            safe: 0.125,
+            spineMargin: 0.0625,
+            wrap: 0.591,
+            hinge: 0.4,
+            strict: true,
             barcode: { width: 2.0, height: 1.2, fromBottom: 0.76, fromTrimRight: 0.25 },
             defaultPaper: "white",
         },
@@ -74,6 +83,10 @@ const BASE_TARGETS: Record<string, Record<string, CoverTargetTable>> = {
             spineTextMinPages: 80,
             papers: ["white", "cream"],
             safe: 0.25,
+            spineMargin: 0.0625,
+            wrap: 0,
+            hinge: 0,
+            strict: false,
             barcode: { width: 1.75, height: 1.0, fromBottom: 0.25, fromTrimRight: 0.25 },
             defaultPaper: "cream",
         },
@@ -82,8 +95,8 @@ const BASE_TARGETS: Record<string, Record<string, CoverTargetTable>> = {
 
 const genericTarget = (): CoverTargetTable => ({
     spinePerPage: {}, spineExtra: 0, bleedX: 0.125, bleedY: 0.125, minPages: 0, maxPages: {}, spineTextMinPages: 0,
-    papers: ["white", "cream"], safe: 0.25, barcode: { width: 2, height: 1.2, fromBottom: 0.25, fromTrimRight: 0.25 },
-    defaultPaper: "white",
+    papers: ["white", "cream"], safe: 0.25, spineMargin: 0.0625, wrap: 0, hinge: 0, strict: false,
+    barcode: { width: 2, height: 1.2, fromBottom: 0.25, fromTrimRight: 0.25 }, defaultPaper: "white",
 });
 
 const numberMap = (value: CoverValue | undefined): Record<string, number> | undefined =>
@@ -138,6 +151,14 @@ const applyLimits = (result: CoverTargetTable, record: CoverConfig): void =>
     if(typeof spineText === "number") { result.spineTextMinPages = spineText; }
     const safe = pickField(record, ["safe"]);
     if(typeof safe === "number") { result.safe = safe; }
+    const spineMargin = pickField(record, ["spineMargin", "spine_margin"]);
+    if(typeof spineMargin === "number") { result.spineMargin = spineMargin; }
+    const wrap = pickField(record, ["wrap"]);
+    if(typeof wrap === "number") { result.wrap = wrap; }
+    const hinge = pickField(record, ["hinge"]);
+    if(typeof hinge === "number") { result.hinge = hinge; }
+    const strict = pickField(record, ["strict"]);
+    if(typeof strict === "boolean") { result.strict = strict; }
 };
 
 const applyMeta = (result: CoverTargetTable, record: CoverConfig): void =>
@@ -364,7 +385,8 @@ export const wrapDetails = (options: {
         spineIn: round4(spine), widthIn: round4(width), heightIn: round4(panelHeight),
         bleedXIn: round4(table.bleedX), bleedYIn: round4(table.bleedY),
         panelWidthIn: round4(panelWidth), panelHeightIn: round4(panelHeight),
-        warnings: pageWarnings(table, options.pages, paper),
+        safeIn: table.safe, spineMarginIn: table.spineMargin, wrapIn: table.wrap, hingeIn: table.hinge,
+        strict: table.strict, warnings: pageWarnings(table, options.pages, paper), errors: [],
     };
 };
 

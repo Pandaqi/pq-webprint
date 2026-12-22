@@ -8,6 +8,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from .. import release
 from ..artifacts import allowed_file_keys, bundle_dir, file_sha256, language_slug, read_json, read_manifest, wrap_entries
 from ..config.defaults import deep_merge
 from ..errors import BuildError
@@ -29,28 +30,67 @@ DEFAULT_PRINT = {
 }
 
 
-def resolve_text(loaded, language: str, value) -> str:
+_TOKEN = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}")
+
+
+def _format_text(text: str, fmt: str) -> str:
+    if fmt == "markdown":
+        # Keep the listing simple: paragraphs, bold and italic marks.
+        parts: list[str] = []
+        for part in text.split("\n\n"):
+            part = html.escape(part.strip(), quote=False)
+            if not part:
+                continue
+            part = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", part)
+            part = re.sub(r"(?<!\w)_(.+?)_(?!\w)", r"<i>\1</i>", part)
+            parts.append(f"<p>{part}</p>")
+        return "".join(parts)
+    if fmt == "text":
+        return "".join(
+            f"<p>{html.escape(part.strip(), quote=False)}</p>"
+            for part in text.split("\n\n")
+            if part.strip()
+        )
+    return text
+
+
+def _html_value(value: str) -> str:
+    """Escape a template value, then restore house em dashes and italics."""
+    text = html.escape(str(value), quote=False)
+    text = text.replace("---", "\u2014")
+    return re.sub(r"(?<!\w)_(.+?)_(?!\w)", r"<i>\1</i>", text)
+
+
+def resolve_text(loaded, language: str, value, values: dict | None = None) -> str:
     if value is None:
         return ""
     if isinstance(value, dict):
-        file_value = value.get("file")
-        if not file_value:
-            return ""
-        path = loaded.resolve(file_value, "store")
-        if not path.is_file():
-            path = loaded.resolve(file_value)
-        text = path.read_text(encoding="utf-8").strip()
         fmt = value.get("format", "html")
-        if fmt == "markdown":
-            # Keep the listing simple: paragraphs and bold marks.
-            text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
-            text = re.sub(r"(?<!\w)_(.+?)_(?!\w)", r"<i>\1</i>", text)
-            text = "".join(f"<p>{html.escape(part.strip(), quote=False)}</p>"
-                           for part in text.split("\n\n") if part.strip())
-        elif fmt == "text":
-            text = "".join(f"<p>{html.escape(part.strip(), quote=False)}</p>"
-                           for part in text.split("\n\n") if part.strip())
-        return text
+        file_value = value.get("file")
+        if file_value:
+            path = loaded.resolve(file_value, "store")
+            if not path.is_file():
+                path = loaded.resolve(file_value)
+            return _format_text(path.read_text(encoding="utf-8").strip(), fmt)
+        template = value.get("template")
+        if template is None:
+            return ""
+        custom = value.get("values") if isinstance(value.get("values"), dict) else {}
+        mapping = {
+            str(key): str(item)
+            for key, item in custom.items()
+            if isinstance(item, (str, int, float, bool))
+        }
+        for key, item in (values or {}).items():
+            if item is not None and str(item) != "":
+                mapping[str(key)] = str(item)
+        if fmt == "html":
+            return _TOKEN.sub(
+                lambda match: _html_value(mapping.get(match.group(1), "")),
+                str(template),
+            )
+        plain = _TOKEN.sub(lambda match: mapping.get(match.group(1), ""), str(template))
+        return _format_text(plain, fmt)
     return str(value)
 
 
@@ -215,7 +255,22 @@ def build_listing(
         series_title = series.get("title") or model.series_title or ""
         series_number = series.get("number", model.series_number)
         cycle = store.get("cycle") or model.cycle or model.extra.get("cycle_title", "")
-        description = resolve_text(loaded, lang, store.get("description"))
+        author = store.get("author") or model.author or data.get("author", "")
+        blurb = str(store.get("descriptionBlurb") or model.blurb or "").strip()
+        number_value = "" if series_number in (None, "") else series_number
+        description = resolve_text(loaded, lang, store.get("description"), {
+            "title": title,
+            "subtitle": store.get("subtitle") or model.subtitle or "",
+            "author": author,
+            "series": series_title,
+            "seriesNumber": number_value,
+            "number": number_value,
+            "blurb": blurb,
+            "descriptionBlurb": blurb,
+            "shortBlurb": model.blurb or "",
+            "publisher": store.get("publisher", ""),
+            "language": lang,
+        })
         keywords = list(store.get("keywords") or [])
         keywords_by_platform = store.get("keywordsByPlatform") or {}
         categories = list(store.get("categories") or [])
@@ -224,7 +279,7 @@ def build_listing(
             "title": title,
             "cycle": cycle,
             "subtitle": store.get("subtitle", ""),
-            "author": store.get("author") or model.author or data.get("author", ""),
+            "author": author,
             "description": description,
             "keywords": keywords,
             "keywords_by_platform": {str(key): list(value) for key, value in keywords_by_platform.items() if isinstance(value, list)},
@@ -236,6 +291,8 @@ def build_listing(
             "isbn": {"paperback": isbn.get("paperback", ""), "hardcover": isbn.get("hardcover", "")},
             "print": _print_options(store),
             "pages": pages,
+            "release_date": release.release_date(loaded),
+            "release_dates": {platform: release.release_date(loaded, platform) for platform in ("kdp", "d2d")},
             "prices": prices,
             "royalties": royalties,
             "minimum_prices": minimums,

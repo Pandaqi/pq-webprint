@@ -19,7 +19,7 @@ DEFAULTS: dict = {
         "runningHeaders": {"enabled": True, "show": ["part", "chapter"], "outside": True},
         "toc": {"pageNumbers": True, "icons": False},
         "pageNumbers": True,
-        "rectoStarts": ["title", "toc", "part", "chapter:first"],
+        "rectoStarts": ["title", "toc", "part", "chapter"],
         "dropCaps": True,
         "chapterDividers": True,
         "sceneBreaks": True,

@@ -82,6 +82,18 @@ def load_selectors(loaded, value: str | None = None) -> dict:
     return data
 
 
+def platform_selectors(selectors: dict, platform: str) -> dict:
+    """Return the selector map for one store.
+
+    The shared selectors.json groups selectors under "kdp" and "d2d". A custom
+    file may still be a flat map for one platform, so accept that as a fallback.
+    """
+    block = selectors.get(platform)
+    if isinstance(block, dict):
+        return block
+    return selectors
+
+
 def hand_edit_message(diffs: list[str], loaded) -> str:
     return listing_drift_message(diffs, loaded)
 
@@ -296,12 +308,22 @@ def _usable_page(page) -> bool:
         return False
 
 
+def _d2d_final_page(page) -> bool:
+    """True for a D2D final review tab that stays open for the user."""
+    try:
+        path = (page.url or "").split("#", 1)[0].split("?", 1)[0].rstrip("/").lower()
+    except Exception:  # noqa: BLE001
+        return False
+    return path.endswith("/publish") or path.endswith("/approve")
+
+
 def _page_for_platform(context, platform: str, options: FillOptions):
+    """Pick a tab for a new job; D2D final review tabs are left untouched."""
     if platform == "d2d":
         pages = []
         for item in context.pages:
             try:
-                if not item.is_closed():
+                if not item.is_closed() and not _d2d_final_page(item):
                     pages.append(item)
             except Exception:  # noqa: BLE001
                 continue
@@ -334,6 +356,7 @@ def _page_for_platform(context, platform: str, options: FillOptions):
 def _run_d2d_job(
     context, job: Job, options: FillOptions, selectors: dict, loaded, page=None
 ) -> str:
+    selectors = platform_selectors(selectors, "d2d")
     if not _usable_page(page):
         page = _page_for_platform(context, "d2d", options)
     d2d.ensure_login(page, "d2d")

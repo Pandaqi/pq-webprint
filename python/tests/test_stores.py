@@ -10,7 +10,7 @@ from pathlib import Path
 from bookpipe import artifacts
 from bookpipe.config.loader import load_config
 from bookpipe.errors import StoreError
-from bookpipe.stores import categories, d2d, fields, guards, locales, state, web
+from bookpipe.stores import categories, d2d, fields, fill as fill_mod, guards, kdp, locales, state, web
 
 
 def _write_project_and_config(root: Path):
@@ -214,6 +214,44 @@ class StoreFieldTests(unittest.TestCase):
         )
         self.assertEqual(fr["language"], "French (Canada)")
         self.assertEqual(fr["price_ebook"], "5.5")
+
+    def test_reading_age_maps_to_d2d_age_range(self):
+        self.assertEqual(fields.reading_age_label({"min": 9, "max": 12}), "9-12")
+        self.assertEqual(fields.reading_age_label({"min": 9}), "9-12")
+        self.assertEqual(fields.reading_age_label({"min": 13}), "13 and Up")
+        self.assertEqual(fields.reading_age_label({}), "")
+        entry = _entry("en")
+        entry["reading_age"] = {"min": 9, "max": 12}
+        values = fields.field_values(self.loaded, "en", entry, "d2d", "ebook")
+        self.assertEqual(values["reading_age"], "9-12")
+
+    def test_selectors_are_scoped_to_the_platform(self):
+        from bookpipe.stores import fill
+
+        data = json.loads(fill.DEFAULT_SELECTORS.read_text(encoding="utf-8"))
+        d2d_selectors = fill.platform_selectors(data, "d2d")
+        self.assertIn("age_range_combo", d2d_selectors)
+        self.assertIn("input[placeholder='YYYY-MM-DD']", d2d_selectors["release_date"])
+        self.assertNotIn("kdp", d2d_selectors)
+        self.assertEqual(fill.platform_selectors({"continue": ["#go"]}, "d2d"), {"continue": ["#go"]})
+
+    def test_d2d_rights_radio_waits_and_checks_selected_state(self):
+        class _Radio(_FakeItem):
+            def __init__(self):
+                super().__init__("", [], checked=False)
+
+            def click(self):
+                self.checked = True
+                self.log.append("radio")
+
+        class _PricePage(_FakePage):
+            url = "https://draft2digital.com/book/p/1/price"
+
+        radio = _Radio()
+        page = _PricePage({"#rights-confirm-radio-0": [radio]})
+        d2d.handle_rights(page, {"rights_own": ["#rights-confirm-radio-0"]})
+        self.assertTrue(radio.checked)
+        self.assertEqual(page.log, ["radio"])
 
     def test_edition_files_and_file_check(self):
         self.assertEqual(
@@ -473,6 +511,89 @@ class GuardTests(unittest.TestCase):
             "button, input[type=submit], [role=button]": [_FakeItem("Save and Continue", [])],
         })
         self.assertIsNone(guards.visible_forbidden(clean))
+
+
+class StoreHelperTests(unittest.TestCase):
+    def test_kdp_paragraphs_wraps_plain_text_and_keeps_block_html(self):
+        self.assertEqual(kdp.paragraphs("one\n\ntwo"), "<p>one</p><p>two</p>")
+        self.assertEqual(kdp.paragraphs(""), "")
+        html = "<p>One</p>\n<p><b>Two</b></p>"
+        self.assertEqual(kdp.paragraphs(html), html)
+
+    def test_d2d_price_matches_numeric_values(self):
+        self.assertTrue(d2d._price_matches("4.99", "4.99"))
+        self.assertTrue(d2d._price_matches("4.990", "4.99"))
+        self.assertFalse(d2d._price_matches(None, "4.99"))
+        self.assertFalse(d2d._price_matches("", "4.99"))
+        self.assertFalse(d2d._price_matches("4.90", "4.99"))
+
+    def test_d2d_final_approvals_are_verified(self):
+        class _Toggle(_FakeItem):
+            def click(self):
+                self.checked = True
+                self.log.append(self.text)
+
+        items = {
+            "#approve-proof": [_Toggle("proof", [], checked=False)],
+            "#distribution-toggle": [_Toggle("dist", [], checked=False)],
+        }
+        page = _FakePage(items)
+        selectors = {
+            "proof_approval": ["#approve-proof"],
+            "distribution_toggle": ["#distribution-toggle"],
+        }
+        d2d.handle_d2d_final(page, "paperback", {}, selectors)
+        self.assertTrue(items["#approve-proof"][0].checked)
+        self.assertTrue(items["#distribution-toggle"][0].checked)
+
+        stuck = _FakePage({
+            "#approve-proof": [_FakeItem("proof", [], checked=False)],
+            "#distribution-toggle": [_Toggle("dist", [], checked=False)],
+        })
+        with self.assertRaises(StoreError):
+            d2d.handle_d2d_final(stuck, "paperback", {}, selectors)
+
+
+class FillTabTests(unittest.TestCase):
+    def test_d2d_final_review_tabs_are_not_reused(self):
+        class _Tab:
+            def __init__(self, url):
+                self.url = url
+
+            def is_closed(self):
+                return False
+
+            def title(self):
+                return "Draft2Digital"
+
+            def goto(self, *_args, **_kwargs):
+                pass
+
+            def wait_for_timeout(self, _ms):
+                pass
+
+        class _Context:
+            def __init__(self, pages):
+                self.pages = pages
+                self.created = None
+
+            def new_page(self):
+                self.created = _Tab("https://draft2digital.com/book")
+                self.pages.append(self.created)
+                return self.created
+
+        final = _Tab("https://draft2digital.com/book/e/1/publish")
+        approve = _Tab("https://draft2digital.com/book/p/2/approve")
+        details = _Tab("https://draft2digital.com/book/e/1")
+        context = _Context([final, approve, details])
+        chosen = fill_mod._page_for_platform(context, "d2d", fill_mod.FillOptions())
+        self.assertIs(chosen, details)
+
+        only_final = _Context([final, approve])
+        created = fill_mod._page_for_platform(only_final, "d2d", fill_mod.FillOptions())
+        self.assertIs(created, only_final.created)
+        self.assertIsNot(created, final)
+        self.assertIsNot(created, approve)
 
 
 if __name__ == "__main__":

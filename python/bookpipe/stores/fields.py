@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+from .. import release
 from ..errors import StoreError
 from .locales import locale_for
 
@@ -69,10 +70,25 @@ def entry_for_platform(loaded, lang: str, platform: str, listing: dict, entry: d
     """A copy of the listing entry with this platform's prices."""
     result = copy.deepcopy(entry)
     result["prices"] = platform_prices(loaded, lang, platform, entry.get("prices") or {})
+    result["release_date"] = release.release_date(loaded, platform)
     per_platform = (entry.get("keywords_by_platform") or {}).get(platform)
     if isinstance(per_platform, list) and per_platform:
         result["keywords"] = list(per_platform)
     return result
+
+
+def reading_age_label(age) -> str:
+    """Map readingAge {min, max} to Draft2Digital's age-range options."""
+    if not isinstance(age, dict):
+        return ""
+    try:
+        low = int(age.get("min"))
+    except (TypeError, ValueError):
+        return ""
+    for upper, label in ((2, "0-2"), (5, "3-5"), (8, "6-8"), (12, "9-12")):
+        if low <= upper:
+            return label
+    return "13 and Up"
 
 
 def field_values(loaded, lang: str, entry: dict, platform: str, edition: str) -> dict:
@@ -97,10 +113,12 @@ def field_values(loaded, lang: str, entry: dict, platform: str, edition: str) ->
         "price_hardcover": str(prices.get("hardcover") or ""),
         "series_title": series.get("title") or "",
         "series_number": str(series.get("number") or ""),
+        "reading_age": reading_age_label(entry.get("reading_age")),
         "trim_size": print_options.get("trim_size") or "",
         "bleed": print_options.get("bleed") or "",
         "paper": print_options.get("paper") or "",
         "cover_finish": print_options.get("cover_finish") or "",
+        "release_date": entry.get("release_date") or release.release_date(loaded, platform),
     }
     if edition == "ebook":
         drop = ("price_paperback", "price_hardcover", "isbn_paperback", "isbn_hardcover")

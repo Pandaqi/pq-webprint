@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .. import release
 from ..errors import ConfigError
 from .loader import LoadedConfig
 
@@ -201,8 +202,13 @@ def _semantic_errors(loaded: LoadedConfig) -> list[str]:
             if isinstance(item, dict) and item.get("file") and not loaded.resolve(item["file"]).is_file():
                 errors.append(f"content.{key}[{index}].file: file not found: {item['file']}")
 
+    metadata_block = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+    if "releaseDate" in metadata_block and not release.is_iso_date(metadata_block.get("releaseDate")):
+        errors.append("metadata.releaseDate: must be a valid YYYY-MM-DD date")
     languages = data.get("languages") or {}
     for platform, settings in (data.get("publish") or {}).items():
+        if isinstance(settings, dict) and "releaseDate" in settings and not release.is_iso_date(settings.get("releaseDate")):
+            errors.append(f"publish.{platform}.releaseDate: must be a valid YYYY-MM-DD date")
         for edition in (settings or {}).get("editions") or []:
             if edition == "hardcover" and platform == "d2d":
                 errors.append("publish.d2d.editions: Draft2Digital has no hardcover")

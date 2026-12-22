@@ -142,6 +142,58 @@ def _click_book(page, title: str) -> bool:
     return web.click_text(page, title)
 
 
+def _goto(page, url: str) -> None:
+    page.goto(url, wait_until="domcontentloaded", timeout=30000)
+    page.wait_for_timeout(1500)
+    if login.is_login_page(page):
+        raise LoginRequired("Draft2Digital signed out during the run.")
+
+
+def _print_details_url(page) -> str:
+    """Find the print edition details URL from the dashboard or open page."""
+    for selector in ("a[href*='/book/p/'][href*='/details']", "a[href*='/book/p/']"):
+        try:
+            links = page.locator(selector)
+            for index in range(min(links.count(), 10)):
+                href = links.nth(index).get_attribute("href") or ""
+                match = re.search(r"/book/p/(\d+)", href)
+                if match:
+                    return f"https://draft2digital.com/book/p/{match.group(1)}/details"
+        except Exception:  # noqa: BLE001
+            continue
+    match = re.search(r"/book/p/(\d+)", page.url or "")
+    if match:
+        return f"https://draft2digital.com/book/p/{match.group(1)}/details"
+    return ""
+
+
+def _open_book_dashboard(page, title: str) -> str:
+    """Return the numeric D2D book id for this title, opening it if needed."""
+    text = web.page_text(page)
+    url = page.url or ""
+    direct = re.match(r"^https://draft2digital\.com/book/(\d+)(?:#[\w-]+)?/?$", url)
+    if direct and _same_text(text, title):
+        return direct.group(1)
+    edition = re.search(r"/book/(?:e|p|m)/(\d+)", url)
+    if edition and _same_text(text, title):
+        return edition.group(1)
+    if "/book/" in url and not url.rstrip("/").endswith("/book") and _same_text(text, title):
+        match = re.search(r"/book/(?:e/|p/|m/)?(\d+)", url)
+        if match:
+            return match.group(1)
+    _go_to_books(page)
+    if not _click_book(page, title):
+        _fail(
+            f"Could not find the D2D book '{title}'. Open it once by hand, then run again."
+        )
+    match = re.search(r"/book/(?:e/|p/|m/)?(\d+)", page.url or "")
+    if not match:
+        _fail(
+            f"Could not open the D2D dashboard for '{title}'. Open it once by hand, then run again."
+        )
+    return match.group(1)
+
+
 def choose_edition(
     page,
     context,
@@ -155,7 +207,8 @@ def choose_edition(
     """Open the right Draft2Digital page for the edition.
 
     `fresh` goes back to the bookshelf first. `book_id` opens one known book
-    directly, without searching the bookshelf.
+    directly, without searching the bookshelf. Existing drafts always resume
+    at their first editable page (details), so `--force` updates every step.
     """
     if login.is_login_page(page):
         raise LoginRequired("Draft2Digital signed out during the run.")
@@ -173,34 +226,23 @@ def choose_edition(
         _go_to_books(page)
 
     if edition == "paperback":
-        text = web.page_text(page)
-        on_dashboard = bool(
-            re.match(r"^https://draft2digital\.com/book/\d+/?$", page.url.split("#")[0])
-        )
-        on_print = "/book/p/" in page.url or (
-            not on_dashboard
-            and (
-                "start your print book" in text
-                or "print book details" in text
-                or "print book description" in text
-            )
-        )
-        if not on_print:
-            in_book = "/book/" in page.url and not page.url.rstrip("/").endswith("/book")
-            if not in_book or not _same_text(text, title):
-                _go_to_books(page)
-                if not _click_book(page, title):
-                    _fail(
-                        f"Could not find the D2D book '{title}'. Open it once by hand, then run again."
-                    )
-            match = re.search(r"/book/(?:e/|m/)?(\d+)", page.url)
-            if match and not re.search(rf"/book/{match.group(1)}/?$", page.url):
-                page.goto(
-                    f"https://draft2digital.com/book/{match.group(1)}",
-                    wait_until="domcontentloaded",
-                    timeout=30000,
-                )
-                page.wait_for_timeout(1500)
+        # An already open print step (inside, cover, price, approve) resumes
+        # at print details, not at the last step.
+        current = re.search(r"/book/p/(\d+)", page.url or "")
+        if current and not fresh and _same_text(web.page_text(page), title):
+            target = f"https://draft2digital.com/book/p/{current.group(1)}/details"
+            if (page.url or "").split("#")[0].rstrip("/") != target:
+                _goto(page, target)
+            return page
+
+        dashboard_id = _open_book_dashboard(page, title)
+        dashboard = f"https://draft2digital.com/book/{dashboard_id}"
+        if not re.match(
+            rf"^https://draft2digital\.com/book/{dashboard_id}(?:#[\w-]+)?/?$",
+            page.url or "",
+        ):
+            _goto(page, dashboard)
+        if "#print" not in (page.url or ""):
             if not (
                 web.click_first(page, selectors.get("print_tab") or [])
                 or web.click_text(page, "Print Book")
@@ -209,52 +251,50 @@ def choose_edition(
                     "Could not open the D2D Print Book tab. Open the book by hand, then run again."
                 )
             page.wait_for_timeout(1800)
-            text = web.page_text(page)
-            if "start your print book" in text:
-                if not (
-                    web.click_first(page, selectors.get("start_print") or [])
-                    or web.click_text(page, "Start Your Print Book")
-                ):
-                    _fail(
-                        "Could not start the D2D print book. Open the ebook and its Print Book tab by hand, then run again."
-                    )
-                page.wait_for_timeout(1800)
-            elif "print details" in text or "print book details" in text:
-                web.click_first(page, selectors.get("approve_step") or []) or web.click_text(
-                    page, "APPROVE"
+        text = web.page_text(page)
+        if "start your print book" in text:
+            if not (
+                web.click_first(page, selectors.get("start_print") or [])
+                or web.click_text(page, "Start Your Print Book")
+            ):
+                _fail(
+                    "Could not start the D2D print book. Open the ebook and its Print Book tab by hand, then run again."
                 )
-                page.wait_for_timeout(1800)
-        return page
+            page.wait_for_timeout(1800)
+        details = _print_details_url(page)
+        if details:
+            if (page.url or "").split("#")[0].rstrip("/") != details:
+                _goto(page, details)
+            return page
+        _fail(
+            "Could not find the D2D print book. Open the book and its Print Book tab by hand, then run again."
+        )
 
     # Draft2Digital ebook: use the open form, the open details page, an
-    # existing book, or a new ebook. Resuming on the details page avoids a
-    # second draft.
+    # existing book, or a new ebook. Existing drafts resume on details so a
+    # forced run updates every step without making a second draft.
     if _has_book_form(page):
         return page
-    if "/book/e/" in page.url and _same_text(web.page_text(page), title):
+    existing = re.search(r"/book/e/(\d+)", page.url or "")
+    if existing and _same_text(web.page_text(page), title):
+        target = f"https://draft2digital.com/book/e/{existing.group(1)}"
+        if (page.url or "").split("#")[0].rstrip("/") != target:
+            _goto(page, target)
         return page
     dashboard = re.match(
-        r"^https://draft2digital\.com/book/(\d+)(?:#[\w-]+)?/?$", page.url
+        r"^https://draft2digital\.com/book/(\d+)(?:#[\w-]+)?/?$", page.url or ""
     )
     if dashboard and _same_text(web.page_text(page), title):
-        page.goto(
-            f"https://draft2digital.com/book/e/{dashboard.group(1)}",
-            wait_until="domcontentloaded",
-            timeout=30000,
-        )
-        page.wait_for_timeout(1500)
+        _goto(page, f"https://draft2digital.com/book/e/{dashboard.group(1)}")
         return page
     _go_to_books(page)
     if _click_book(page, title):
         page.wait_for_timeout(1200)
-        opened = re.match(r"^https://draft2digital\.com/book/(\d+)/?$", page.url)
+        opened = re.match(
+            r"^https://draft2digital\.com/book/(\d+)/?$", (page.url or "").split("#")[0]
+        )
         if opened:
-            page.goto(
-                f"https://draft2digital.com/book/e/{opened.group(1)}",
-                wait_until="domcontentloaded",
-                timeout=30000,
-            )
-            page.wait_for_timeout(1500)
+            _goto(page, f"https://draft2digital.com/book/e/{opened.group(1)}")
         return page
     web.click_first(page, selectors.get("create") or []) or web.click_text(
         page, "Create New Book"
@@ -417,27 +457,50 @@ def remove_search_terms(page, terms: tuple[str, ...]) -> int:
 
 
 def handle_d2d_create(page, values: dict, selectors: dict, loaded, lang: str, store: dict) -> None:
-    """Fill the extra fields on Draft2Digital's Create New Ebook page."""
+    """Fill the extra fields on Draft2Digital's Create New Ebook page.
+
+    D2D uses radio tiles and custom comboboxes here, so the generic field loop
+    cannot reach them. A new book will not start without a cover choice,
+    audience, age range and language.
+    """
     try:
         start = page.locator("button#start-ebook-button")
         if start.count() == 0 or not start.first.is_visible():
             return
     except Exception:  # noqa: BLE001
         return
-    web.click_first(page, selectors.get("cover_art_own") or [])
-    web.click_first(page, selectors.get("audience_general") or [])
+    if not web.click_first(page, selectors.get("cover_art_own") or []):
+        _fail("D2D create form: could not choose 'I have front cover art'.")
+    if not web.click_first(page, selectors.get("audience_general") or []):
+        _fail("D2D create form: could not choose the general audience option.")
+    if values.get("reading_age"):
+        age = web.choose_combo(
+            page, selectors.get("age_range_combo") or [], values["reading_age"]
+        )
+        if not age:
+            _fail(f"D2D create form: could not choose age range {values['reading_age']!r}.")
     if values.get("language"):
-        web.choose_combo(page, selectors.get("language_combo") or [], values["language"])
+        language = web.choose_combo(
+            page, selectors.get("language_combo") or [], values["language"]
+        )
+        if not language:
+            _fail(f"D2D create form: could not choose language {values['language']!r}.")
     if values.get("series_title"):
-        web.choose_combo(page, selectors.get("series_combo") or [], values["series_title"])
+        if not web.choose_combo(
+            page, selectors.get("series_combo") or [], values["series_title"]
+        ):
+            _fail(f"D2D create form: could not choose series {values['series_title']!r}.")
+        page.wait_for_timeout(500)
     volume = re.sub(r"^0+(?=\d)", "", values.get("series_number") or "")
     if volume:
-        web.fill_field(page, selectors.get("volume_number") or [], volume)
+        if not web.fill_field(page, selectors.get("volume_number") or [], volume):
+            _fail(f"D2D create form: could not fill volume number {volume!r}.")
     added = add_search_terms(page, selectors.get("search_terms") or [], values.get("search_terms") or "")
     selected = category_tables.d2d_bisac(loaded, lang, store, values.get("categories") or [])
     picked = select_d2d_bisac(page, selected)
     print(
-        f"  D2D create form: cover, audience, language, series "
+        f"  D2D create form: cover, audience, age {values.get('reading_age') or '-'}, "
+        f"language {values.get('language') or '-'}, series "
         f"{values.get('series_title') or '(none)'} #{volume or '-'}, "
         f"{added} search terms, {picked} BISAC"
     )
@@ -483,8 +546,10 @@ def handle_d2d_shared_metadata(
             f"+{added} search terms, -{removed} old terms, {picked} BISAC"
             + (" (saved)" if saved else " (not saved; check the page)")
         )
-    except Exception:  # noqa: BLE001
-        return
+    except StoreError:
+        raise
+    except Exception as error:  # noqa: BLE001
+        raise StoreError(f"D2D shared metadata failed: {error}") from error
 
 
 def set_d2d_price(page, selectors: list[str], price: str, timeout: int = 20) -> str | None:
@@ -515,6 +580,14 @@ def set_d2d_price(page, selectors: list[str], price: str, timeout: int = 20) -> 
         return field.input_value().strip()
     except Exception:  # noqa: BLE001
         return None
+
+
+def _price_matches(shown: str | None, wanted: str) -> bool:
+    """Compare price strings as numbers, so 4.99 matches 4.990."""
+    try:
+        return shown is not None and abs(float(shown) - float(wanted)) < 0.005
+    except (TypeError, ValueError):
+        return False
 
 
 def select_d2d_platforms(page) -> None:
@@ -592,26 +665,41 @@ def handle_d2d_final(page, edition: str, values: dict, selectors: dict) -> None:
         price = values.get("price_ebook") or ""
         if price:
             shown = set_d2d_price(page, selectors.get("final_price_ebook") or [], price)
-            print(
-                f"  final page: ebook price {price}"
-                + ("" if shown == price else f" (field shows {shown!r})")
-            )
+            if not _price_matches(shown, price):
+                _fail(f"D2D final ebook price: wanted {price}, field shows {shown!r}")
+            print(f"  final page: ebook price {price}")
         select_d2d_platforms(page)
         return
     if edition != "paperback":
         return
+    missing: list[str] = []
     for key in ("proof_approval", "distribution_toggle"):
+        tile = None
         for selector in selectors.get(key) or []:
             try:
-                tile = page.locator(selector).first
-                if tile.count() == 0 or not tile.is_visible():
+                locator = page.locator(selector)
+                if locator.count() == 0:
                     continue
-                if tile.get_attribute("aria-checked") != "true":
-                    tile.click()
-                    page.wait_for_timeout(400)
-                break
+                candidate = locator.first
+                if candidate.is_visible():
+                    tile = candidate
+                    break
             except Exception:  # noqa: BLE001
                 continue
+        if tile is None:
+            missing.append(key)
+            continue
+        if not _radio_checked(tile):
+            try:
+                tile.click()
+                page.wait_for_timeout(500)
+            except Exception:  # noqa: BLE001
+                pass
+        if _radio_checked(tile):
+            continue
+        missing.append(key)
+    if missing:
+        _fail("D2D print approve: could not tick " + ", ".join(missing))
     print("  final page: proof approval and distribution")
 
 
@@ -631,12 +719,69 @@ def handle_d2d_preview(page, selectors: dict) -> None:
             continue
 
 
+def _radio_checked(item) -> bool:
+    try:
+        role = (item.get_attribute("role") or "").lower()
+        if role in ("radio", "checkbox"):
+            return item.get_attribute("aria-checked") == "true"
+        return bool(item.is_checked())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def handle_rights(page, selectors: dict) -> None:
-    if web.click_first(page, selectors.get("rights_own") or []):
-        return
-    for text in ("I own the copyright", "I own the rights", "I have the rights", "I own all rights"):
-        if web.click_text(page, text):
+    """Pick 'I am the original creator' on the D2D print price step.
+
+    D2D renders those radios as custom role=radio divs after the page loads.
+    Retry until the choice sticks; a silent miss blocks the final submission.
+    """
+    def wants_rights() -> bool:
+        if "/price" in (page.url or "").lower():
+            return True
+        text = web.page_text(page)
+        return any(
+            hint in text for hint in ("original creator", "content rights", "rights classification")
+        )
+
+    deadline = time.time() + 12
+    while True:
+        if not wants_rights():
             return
+        for selector in selectors.get("rights_own") or []:
+            try:
+                locator = page.locator(selector)
+                for index in range(min(locator.count(), 4)):
+                    item = locator.nth(index)
+                    if not item.is_visible() or not item.is_enabled():
+                        continue
+                    if _radio_checked(item):
+                        return
+                    item.click()
+                    page.wait_for_timeout(400)
+                    if _radio_checked(item):
+                        return
+            except Exception:  # noqa: BLE001
+                continue
+        for text in (
+            "I am the original creator of this content.",
+            "I own the copyright",
+            "I own the rights",
+            "I have the rights",
+            "I own all rights",
+        ):
+            if web.click_text(page, text):
+                page.wait_for_timeout(400)
+                try:
+                    radio = page.locator("#rights-confirm-radio-0").first
+                    if radio.count() and _radio_checked(radio):
+                        return
+                except Exception:  # noqa: BLE001
+                    pass
+        if time.time() >= deadline:
+            _fail(
+                "D2D print price: could not select 'I am the original creator of this content'."
+            )
+        page.wait_for_timeout(500)
 
 
 def handle_series(page, values: dict, selectors: dict) -> None:
@@ -742,7 +887,8 @@ def upload_for_page(
 ) -> dict[str, str]:
     """Upload only the files that belong on this step of the store's flow."""
     text = web.page_text(page)
-    wrap_page = any(hint in text for hint in WRAP_HINTS)
+    on_cover_url = "/cover" in (page.url or "").lower()
+    wrap_page = on_cover_url or any(hint in text for hint in WRAP_HINTS)
     skip_interior = any(hint in text for hint in INTERIOR_SKIP)
     interior_page = any(hint in text for hint in INTERIOR_HINTS) and not wrap_page and not skip_interior
     cover_page = any(hint in text for hint in COVER_HINTS)
@@ -902,8 +1048,14 @@ def run_flow(
         handle_categories(page, values.get("categories") or [], selectors)
 
         filled: dict[str, str] = {}
+        cover_page = "/cover" in (page.url or "").lower()
         for key, value in values.items():
-            if not value or key in ("categories", "paper", "cover_finish", "trim_size", "bleed"):
+            if not value or key in (
+                "categories", "paper", "cover_finish", "trim_size", "bleed", "reading_age"
+            ):
+                continue
+            if key == "description" and cover_page:
+                # The cover step has its own locked cover-description editors.
                 continue
             where = web.fill_field(page, selectors.get(key) or [], value, rich=key == "description")
             if where:
@@ -912,6 +1064,7 @@ def run_flow(
             print("  filled: " + ", ".join(filled))
 
         used: set[str] = set()
+        url_before_upload = page.url
         uploaded = upload_for_page(page, edition, files, selectors, used, "d2d")
         if uploaded:
             print("  uploaded: " + ", ".join(uploaded))
@@ -922,6 +1075,9 @@ def run_flow(
             except Exception:  # noqa: BLE001
                 pass
             page.wait_for_timeout(1200)
+            if page.url != url_before_upload:
+                print(f"  page moved to {page.url}; continuing on the new step")
+                continue
 
         handle_d2d_preview(page, selectors)
         path = web.screenshot(page, log_dir, "d2d", lang, f"step-{step:02d}")

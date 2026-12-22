@@ -71,7 +71,17 @@ same keys:
   entries may be plain file path strings and accept `numbered`, `heading` and
   `layout` (`default` or `centered`); `source.title`, `subtitle`, `author`
   and `blurb` fill missing metadata. `pdf.titlePage.lines` and
-  `epub.titlePage.lines` add template lines below the title page heading.
+  `epub.titlePage.lines` add centered template lines below the title page
+  heading; a line is a string or `{ "text", "style" }` with style `plain`,
+  `bold`, `italic` or `smallCaps`.
+- `metadata.releaseDate` (`YYYY-MM-DD`) plans the future release date, with
+  optional `publish.kdp.releaseDate` and `publish.d2d.releaseDate` overrides.
+  PDF/EPUB metadata, copyright years, store listings and fill values use the
+  resolved date instead of the build date.
+- Wraparound builds collect text boxes and check them against the panel safe
+  areas and spine margin. KDP targets are strict and stop the build on a
+  violation; D2D and generic targets warn only. Target overrides include
+  `safe`, `spineMargin`, `wrap`, `hinge` and `strict`.
 - `hooks` can be a string, an array or `{ "module": "..." }`. Python picks the
   first non-`.js` reference (or the module object); the TypeScript package
   picks `.js`/`.mjs`/`.cjs` entries. A shared config can list both.
@@ -116,7 +126,7 @@ python/
 ```
 
 The core is generic: no project names, series names, art or store text live in
-`python/bookpipe/bookpipe/`. A project adds those through `bookpipe.project.json`, a
+`python/bookpipe/`. A project adds those through `bookpipe.project.json`, a
 theme plugin, an adapter plugin and per-book configs.
 
 ## Project file
@@ -126,7 +136,9 @@ walking up from the config, or you can point at it with `projectFile`. It can
 set `outputDir`, `storeDir`, plugin modules, shared themes, default store
 locales and category paths. `outputDir` is optional: without it, each book
 builds into its own `<config folder>/deliverables/<id>/<lang>/`, keeping the
-config, local images and deliverables together. See `docs/config-reference.md`.
+config, local images and deliverables together. When the project file moves
+up a folder, move `.publish-profile/` from the old root to the new root so the
+saved store login stays in use. See `docs/config-reference.md`.
 
 ## Config and store profile
 
@@ -135,12 +147,28 @@ and cover settings. Store-only data (description, keywords, categories, ISBNs,
 prices, print options, platform editions) can live in the same file or in
 `store/<id>.printconfig`, outside the public website repository.
 
+By default `pdf.rectoStarts` puts the title, table of contents, parts and every
+chapter on a right-hand page, adding a blank filler page where needed. Set it
+to `["title", "toc", "part", "chapter:first"]` to put only the first chapter
+of each part on a right-hand page.
+
+A store description can be a template object:
+`{ "template": "<b>{{descriptionBlurb}}</b> ...", "format": "html", "values": {...} }`.
+`{{name}}` tokens are filled from `values`, the built-in book fields and the
+book's `store.descriptionBlurb`.
+
 `manifest.json` and `publish.json` are generated. Do not edit them by hand:
 `build` stops when a recorded output changes, and `fill` stops when
 `publish.json` differs from the config. Move the value into the config and
 build again.
 
 ## Store safety
+
+- `bookpipe fill` drives the store pages through Playwright. Do not use
+  desktop/computer-use tools; a new Draft2Digital title is created and filled
+  automatically from the bookshelf through the create form and review page.
+- Keep `bookpipe.project.json` at the project root so all books share one
+  `.publish-profile/` browser login.
 
 - Fill stops at any page with a final Publish, Release or Submit action, and
   never clicks one.
@@ -154,5 +182,6 @@ build again.
 
 - `docs/config-reference.md`: every config, project and store field.
 - `docs/agent-guide.md`: short rules for an automated agent.
+- `docs/publishing-lessons.md`: store page rules and the D2D create flow.
 - `docs/recipes.md`: common changes with config snippets.
 - `bookpipe/config/schema.json`: JSON Schema for the book config.

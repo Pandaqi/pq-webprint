@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .. import injections
 from ..config.loader import LoadedConfig
+from .. import release
 from ..cover import spec
 from ..errors import BuildError
 from ..hooks import HookContext, load_hooks
@@ -111,6 +112,7 @@ def _theme_font_faces(loaded, theme, config: dict, prefix: str, fonts: dict[str,
 
 def _plain_css(context: dict) -> str:
     geometry = context["geometry"]
+    centered_side = round((geometry["inner"] + geometry["outer"]) / 2, 2)
     body_family, display_family = common.font_families(context.get("config"))
     page_numbers = (
         f'  @bottom-center {{ content: counter(page); font-family: "{body_family}", Georgia, serif; '
@@ -133,6 +135,11 @@ def _plain_css(context: dict) -> str:
   @top-center {{ content: none; }} @top-right {{ content: none; }}
   @bottom-center {{ content: none; }}
 }}
+@page title {{
+  margin-left: {centered_side}mm; margin-right: {centered_side}mm;
+  @top-center {{ content: none; }} @top-right {{ content: none; }}
+  @bottom-center {{ content: none; }}
+}}
 @page blank {{ margin: 0; }}
 .filler {{ page: blank; height: 40mm; break-before: page; break-after: page; }}
 {context.get('chapter_pages_css', '')}
@@ -150,16 +157,21 @@ a {{ color: inherit; text-decoration: none; }}
 .first-page {{ page: blank; height: {geometry['height']}mm; display: flex; align-items: center; justify-content: center; }}
 .first-page img {{ width: {context.get('logo_width', 40)}mm; height: auto; display: block; }}
 .title-page {{
-  page: front; break-before: page; height: {geometry['text_height']}mm;
+  page: title; break-before: page; height: {geometry['text_height']}mm;
   display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
 }}
+.title-page p {{ text-indent: 0; text-align: center; }}
 .title-page h1 {{ margin: 0 0 5mm; font-size: 26pt; line-height: 1.12; font-weight: normal; overflow-wrap: anywhere; }}
-.title-page .cycle {{ margin: 0 0 10mm; font-size: 13pt; font-style: italic; }}
-.title-page .title-lines {{ margin: 0 0 5mm; }}
-.title-page .title-line {{ margin: 0; font-size: 11.5pt; letter-spacing: 0.08em; line-height: 1.5; text-indent: 0; text-align: center; }}
-.title-page .site {{ margin: 0 0 2mm; font-size: 10.5pt; letter-spacing: 0.08em; }}
-.title-page .author {{ margin: 0; font-size: 12pt; }}
-.title-page .bundle-blurb {{ max-width: 96mm; margin: 12mm 0 0; font-size: 10pt; font-style: italic; line-height: 1.5; text-align: center; }}
+.title-page .cycle {{ margin: 0 0 7mm; font-size: 12pt; font-style: italic; }}
+.title-page .title-lines {{ margin: 0 0 6mm; }}
+.title-page .title-line {{ margin: 0; font-size: 11.5pt; line-height: 1.5; text-indent: 0; text-align: center; }}
+.title-page .title-line-plain {{ letter-spacing: 0.06em; padding-left: 0.06em; }}
+.title-page .title-line-smallcaps {{ font-variant: small-caps; letter-spacing: 0.08em; padding-left: 0.08em; }}
+.title-page .title-line-italic {{ font-style: italic; letter-spacing: 0.02em; padding-left: 0.02em; }}
+.title-page .title-line-bold {{ font-weight: bold; letter-spacing: 0.02em; padding-left: 0.02em; }}
+.title-page .site {{ margin: 0 0 2.5mm; font-size: 9.5pt; letter-spacing: 0.12em; padding-left: 0.12em; text-transform: uppercase; }}
+.title-page .author {{ margin: 0; font-size: 12pt; font-weight: bold; letter-spacing: 0.02em; padding-left: 0.02em; }}
+.title-page .bundle-blurb {{ max-width: 96mm; margin: 11mm 0 0; font-size: 10pt; font-style: italic; line-height: 1.5; text-align: center; }}
 .title-page .bundle-blurb p {{ text-indent: 0; text-align: center; }}
 .copyright-page {{ page: front; break-before: page; height: {geometry['text_height']}mm; display: flex; flex-direction: column; justify-content: flex-end; }}
 .copyright-page .copyright {{ font-size: 8.5pt; line-height: 1.45; color: #333; }}
@@ -234,8 +246,8 @@ def _front_type(item) -> str:
     return item if isinstance(item, str) else item.get("type", "")
 
 
-def _copyright_lines(config_item, info: dict, model: BookModel) -> list[str]:
-    year = date.today().year
+def _copyright_lines(config_item, info: dict, model: BookModel, loaded=None) -> list[str]:
+    year = release.release_year(loaded) if loaded is not None else date.today().year
     template = config_item.get("template") if isinstance(config_item, dict) else None
     if template:
         loaded_path = Path(template)
@@ -367,7 +379,7 @@ def _read_template_lines(loaded, template: str, values: dict) -> list[str]:
     if not path.is_file():
         raise BuildError(f"front matter template not found: {path}")
     text = path.read_text(encoding="utf-8").strip()
-    year = date.today().year
+    year = release.release_year(loaded)
     values = {"year": year, **values}
     if path.suffix.lower() in (".html", ".htm"):
         try:
@@ -387,6 +399,50 @@ def _read_template_lines(loaded, template: str, values: dict) -> list[str]:
             pass
         lines.append(html.escape(line))
     return lines
+
+
+def plan_recto(events: list[tuple], entries: list[dict], allowed_items) -> tuple[set[str], dict[tuple[int, int], int], list]:
+    """Plan blank filler pages so every allowed section starts on a right page."""
+    allowed = set(allowed_items or [])
+    first_chapters = {
+        index: entry["chapters"][0].number
+        for index, entry in enumerate(entries, start=1)
+        if entry["chapters"]
+    }
+    shift = 0
+    fillers: set[str] = set()
+    numbers: dict[tuple[int, int], int] = {}
+    planned: list = []
+    for event in events:
+        kind = event[0]
+        page = event[-1]
+        page = page + shift if page else None
+        key = None
+        if kind == "logo":
+            key = None
+        elif kind == "title" and "title" in allowed:
+            key = "title"
+        elif kind == "copyright" and "copyright" in allowed:
+            key = "copyright"
+        elif kind == "toc" and "toc" in allowed:
+            key = "toc"
+        elif kind == "story" and "part" in allowed:
+            key = f"story-{event[1]}"
+        elif kind == "poem" and "poem" in allowed:
+            key = f"poem-{event[1]}"
+        elif kind == "chapter" and (
+            "chapter" in allowed
+            or (event[2] == first_chapters.get(event[1]) and "chapter:first" in allowed)
+        ):
+            key = f"chapter-{event[1]}-{event[2]}"
+        if page and key and page % 2 == 0:
+            fillers.add(key)
+            shift += 1
+            page += 1
+        if kind == "chapter" and page:
+            numbers[(event[1], event[2])] = page
+        planned.append(page)
+    return fillers, numbers, planned
 
 
 def build_pdf(
@@ -577,7 +633,7 @@ def build_pdf(
                         "author": model.author, "title": model.title, "language": model.lang,
                     })
                 else:
-                    lines = _copyright_lines(item, info, model)
+                    lines = _copyright_lines(item, info, model, loaded)
                 parts.append('<section class="copyright-page" id="bp-copyright"><div class="copyright">')
                 for line in lines:
                     parts.append(line if line.startswith("<") else f"<p>{line}</p>")
@@ -597,11 +653,13 @@ def build_pdf(
                 title = title.replace(" &amp; ", ' <span class="amp">&amp;</span> ')
                 parts.append('<section class="title-page" id="bp-title">')
                 parts.append(f'<h1 style="font-size: {title_size}pt">{title}</h1>')
-                title_lines = common.title_page_lines(loaded, model, config)
+                title_lines = common.title_page_entries(loaded, model, config)
                 if title_lines:
                     parts.append('<div class="title-lines">')
-                    for line in title_lines:
-                        parts.append(f'<p class="title-line">{html.escape(line)}</p>')
+                    for line, line_style in title_lines:
+                        parts.append(
+                            f'<p class="{common.title_line_class(line_style)}">{html.escape(line)}</p>'
+                        )
                     parts.append('</div>')
                 if model.cycle:
                     parts.append(f'<p class="cycle">{html.escape(model.cycle)}</p>')
@@ -764,45 +822,6 @@ def build_pdf(
                 ))
         return events
 
-    def plan_recto(events: list[tuple]) -> tuple[set[str], dict[tuple[int, int], int], list]:
-        allowed = set(config.get("rectoStarts") or [])
-        first_chapters = {
-            index: entry["chapters"][0].number
-            for index, entry in enumerate(entries, start=1)
-            if entry["chapters"]
-        }
-        shift = 0
-        fillers: set[str] = set()
-        numbers: dict[tuple[int, int], int] = {}
-        planned: list = []
-        for event in events:
-            kind = event[0]
-            page = event[-1]
-            page = page + shift if page else None
-            key = None
-            if kind == "logo":
-                key = None
-            elif kind == "title" and "title" in allowed:
-                key = "title"
-            elif kind == "copyright" and "copyright" in allowed:
-                key = "copyright"
-            elif kind == "toc" and "toc" in allowed:
-                key = "toc"
-            elif kind == "story" and "part" in allowed:
-                key = f"story-{event[1]}"
-            elif kind == "poem" and "poem" in allowed:
-                key = f"poem-{event[1]}"
-            elif kind == "chapter" and event[2] == first_chapters.get(event[1]) and "chapter:first" in allowed:
-                key = f"chapter-{event[1]}-{event[2]}"
-            if page and key and page % 2 == 0:
-                fillers.add(key)
-                shift += 1
-                page += 1
-            if kind == "chapter" and page:
-                numbers[(event[1], event[2])] = page
-            planned.append(page)
-        return fillers, numbers, planned
-
     def print_pdf(html_path: Path, target_pdf: Path) -> None:
         common.chrome_run(chrome, work, [
             "--no-pdf-header-footer",
@@ -822,7 +841,7 @@ def build_pdf(
     missing = [entries[e[1] - 1]["title"] for e in events if e[0] == "story" and not e[-1]]
     if missing:
         print(f"WARNING: could not find the opener of: {', '.join(missing)}", file=sys.stderr)
-    fillers, numbers, planned = plan_recto(events)
+    fillers, numbers, planned = plan_recto(events, entries, config.get("rectoStarts") or [])
 
     target.parent.mkdir(parents=True, exist_ok=True)
     for _attempt in range(3):
@@ -837,7 +856,7 @@ def build_pdf(
         ]
         if not strayed:
             break
-        extra, numbers, planned = plan_recto(actual)
+        extra, numbers, planned = plan_recto(actual, entries, config.get("rectoStarts") or [])
         fillers |= extra
     else:
         raise BuildError("the book did not keep every section on its planned page")
@@ -898,7 +917,7 @@ def build_pdf(
         else:
             pass
 
-    set_pdf_metadata(target, model, info)
+    set_pdf_metadata(target, model, info, loaded)
     with __import__("pymupdf").open(target) as document:
         page_count = document.page_count
         rect = document[0].rect
@@ -911,7 +930,7 @@ def build_pdf(
     }
 
 
-def set_pdf_metadata(pdf: Path, model: BookModel, info: dict) -> None:
+def set_pdf_metadata(pdf: Path, model: BookModel, info: dict, loaded=None) -> None:
     try:
         import pymupdf
     except ImportError:
@@ -930,14 +949,18 @@ def set_pdf_metadata(pdf: Path, model: BookModel, info: dict) -> None:
     for item in (site, model.author, model.cycle, *model.story_titles):
         if item and item not in keywords:
             keywords.append(item)
-    document.set_metadata({
+    metadata = {
         "title": model.title or "Untitled",
         "author": model.author or "",
         "subject": subject,
         "keywords": ", ".join(keywords),
         "creator": model.author or "",
         "producer": info.get("producer") or "bookpipe",
-    })
+    }
+    if loaded is not None:
+        stamp = release.release_date(loaded).replace("-", "")
+        metadata["creationDate"] = f"D:{stamp}000000Z"
+    document.set_metadata(metadata)
     temp = pdf.with_name(pdf.stem + "-meta.pdf")
     document.save(str(temp), garbage=3, deflate=True)
     document.close()

@@ -105,8 +105,15 @@ export const buildCoverWraps = async (options: CoverBuildOptions): Promise<{ wra
                 platform, edition, pages, trim, paper: options.paper, cover,
                 config: options.config, locale: options.locale,
             });
-            for(const warning of details.warnings) { warnings.push(`${edition}: ${warning}`); }
             const scene = await compileWrapScene({ ...options, cover, platform, edition, paper: options.paper, pages });
+            const safety = scene.safety ?? { warnings: [], errors: [] };
+            details.warnings.push(...safety.warnings);
+            details.errors.push(...safety.errors);
+            for(const warning of details.warnings) { warnings.push(`${edition}: ${warning}`); }
+            if(details.errors.length > 0)
+            {
+                throw new Error(`Cover safe-area check failed for ${platform} ${edition}: ${details.errors.join("; ")}`);
+            }
             scenes.push(scene);
             const png = await options.renderer.render(scene.svg, scene.width, scene.height, "png");
             const files: CoverBuildFile[] = [

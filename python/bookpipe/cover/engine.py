@@ -238,10 +238,15 @@ def build_wraps(
                 paper_for_lang = paper or saved_paper(loaded, lang, plat, edition)
                 if design_cfg is not None:
                     trim_w, trim_h = design._trim_of(loaded, design_cfg)
-                    details = spec.wrap_details(plat, edition, int(page_total), trim_w, trim_h, paper_for_lang, cover_cfg)
+                    scene = design.compile_wrap_scene(loaded, model, lang, plat, edition, int(page_total), paper_for_lang)
+                    details = scene.get("details") or spec.wrap_details(
+                        plat, edition, int(page_total), trim_w, trim_h, paper_for_lang, cover_cfg
+                    )
                     for warning in details["warnings"]:
                         print(f"WARNING: {edition}: {warning}", file=sys.stderr)
-                    scene = design.compile_wrap_scene(loaded, model, lang, plat, edition, int(page_total), paper_for_lang)
+                    if details.get("errors"):
+                        joined = "; ".join(details["errors"])
+                        raise BuildError(f"cover safe-area check failed for {plat} {edition}: {joined}")
                     image_wrap = design.render_scene_png(scene, work, f"wrap-{plat}-{edition}", chrome)
                 else:
                     details = spec.wrap_details(
@@ -251,6 +256,9 @@ def build_wraps(
                     )
                     for warning in details["warnings"]:
                         print(f"WARNING: {edition}: {warning}", file=sys.stderr)
+                    if details.get("errors"):
+                        joined = "; ".join(details["errors"])
+                        raise BuildError(f"cover safe-area check failed for {plat} {edition}: {joined}")
                     spine_px = round(details["spine_in"] * dpi)
                     spine_image = spines.get(spine_px)
                     if spine_image is None:
