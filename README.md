@@ -106,6 +106,19 @@ page.drawText("Hello!", { x: 24, y: 110, font: "Helvetica-Bold", size: 18 });
 const bytes = doc.toBytes();
 ```
 
+## Draw SVG, write documents
+
+Turn an SVG into a print-ready PNG or a vector PDF, or turn data into an invoice-like PDF. Both are plain TypeScript and run on edge workers too.
+
+```ts
+import { svgToPdf, svgToPng } from "@pandaqi/pq-webprint/svg";
+
+const png = svgToPng(svg, { fonts, dpi: 300 });
+const pdf = svgToPdf(svg, { fonts, strict: true });
+```
+
+See [the SVG and documents guide](docs/guide/svg.md).
+
 ## Build an EPUB
 
 There are two types: reflowable and fixed. 
@@ -234,6 +247,8 @@ The main `pq-webprint.global.js` bundle includes the config pipeline but not the
 | `@pandaqi/pq-webprint/pdf` | PDF writer, canvas builder, fonts, forms, encryption, encoders |
 | `@pandaqi/pq-webprint/reader` | `mountReader`, `defineReaderElement` |
 | `@pandaqi/pq-webprint/epub` | Reflowable and fixed-layout EPUB builders |
+| `@pandaqi/pq-webprint/svg` | SVG to PNG and vector PDF |
+| `@pandaqi/pq-webprint/pdf/layout` | Data blocks to a paged PDF document |
 | `@pandaqi/pq-webprint/markup` | HTML sanitizer and text/Markdown converters |
 | `@pandaqi/pq-webprint/config` | `.printconfig` loading, locales, hooks and whole-book exports |
 | `@pandaqi/pq-webprint/config/node` | Filesystem loaders and dynamic hook imports for Node |

@@ -1,6 +1,7 @@
 import { concatBytes, encodeAscii, formatNumber } from "../../shared/bytes";
-import { storedZlibBytes } from "../../shared/zlib";
-import { buildToUnicodeCMap, trueTypeGlyphWidth } from "../draw/ttf";
+import { zlibCompress } from "../../shared/codec/deflate";
+import { subsetTrueType } from "../../shared/font/subset";
+import { buildToUnicodeCMap, trueTypeGlyphWidth } from "../../shared/font/ttf";
 import { prepareEncryption } from "../features/security";
 import { allocateFormGroups, formWidgetIdsByPage } from "../features/forms";
 import { acroFormPart, writeFormObjects } from "../features/forms-writer";
@@ -222,7 +223,8 @@ export const serializePdfDocument = (doc: PdfDocument): Uint8Array =>
         const plan = buildResourcePlan(template.page.ops, resourceIds);
         const content = renderOps(template.page, plan, template.page.ops);
         const prefix = `<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 ${formatNumber(template.width)} ${formatNumber(template.height)}]`
-            + ` /Matrix [1 0 0 1 0 0] /Resources ${resourceDict(plan)}`;
+            + ` /Matrix [1 0 0 1 0 0] /Resources ${resourceDict(plan)}`
+            + (template.group ? " /Group << /S /Transparency >>" : "");
         writeStream(id, prefix, encodeAscii(content));
     }
 
@@ -266,7 +268,7 @@ export const serializePdfDocument = (doc: PdfDocument): Uint8Array =>
         const subtype = pdfNamePart(attachment.mimeType ?? "application/octet-stream");
         const prefix = `<< /Type /EmbeddedFile /Subtype /${subtype}`
             + ` /Params << /Size ${attachment.data.length} /ModDate ${writer.string(`D:${modified}`, entry.streamId)}${created} >> /Filter /FlateDecode`;
-        writeStream(entry.streamId, prefix, storedZlibBytes(attachment.data));
+        writeStream(entry.streamId, prefix, zlibCompress(attachment.data));
         const specParts = [
             "/Type /Filespec",
             `/F ${writer.string(attachment.fileName, entry.specId)}`,
@@ -366,7 +368,8 @@ const writeFonts = (
             + ` /Ascent ${Math.round(ttf.ascent * scale)} /Descent ${Math.round(ttf.descent * scale)} /CapHeight ${Math.round(ttf.capHeight * scale)}`
             + ` /StemV ${ttf.stemV} /FontFile2 ${allocation.file} 0 R >>\n`);
         endObject();
-        writeStream(allocation.file as number, `<< /Length1 ${ttf.data.length} /Filter /FlateDecode`, storedZlibBytes(ttf.data));
+        const program = subsetTrueType(ttf.data, usedGlyphs.keys());
+        writeStream(allocation.file as number, `<< /Length1 ${program.length} /Filter /FlateDecode`, zlibCompress(program));
         writeStream(allocation.unicode as number, "<<", encodeAscii(unicode));
     }
 };

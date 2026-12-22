@@ -21,7 +21,7 @@ export default defineConfig({
                     { text: "PDF writing", link: "/guide/pdf" },
                     { text: "Reader", link: "/guide/reader" },
                     { text: "EPUB", link: "/guide/epub" },
-                    { text: "Covers", link: "/guide/covers" },
+                    { text: "Covers", link: "/guide/covers" }, { text: "SVG and documents", link: "/guide/svg" },
                 ],
             },
             {

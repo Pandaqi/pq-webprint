@@ -1,6 +1,6 @@
 import { formatNumber } from "../../shared/bytes";
 import { measureStandardText, standardCharWidth, escapePdfLiteralString } from "./standard-fonts";
-import { measureTrueTypeText, encodeTrueTypeText } from "./ttf";
+import { measureTrueTypeText, encodeTrueTypeText } from "../../shared/font/ttf";
 import type { PdfFontHandle, PdfFontInput, StandardFontName } from "./font-types";
 
 export type PdfColor = [number, number, number] | string;

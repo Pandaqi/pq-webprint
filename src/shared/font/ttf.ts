@@ -1,4 +1,6 @@
-import type { TrueTypeFontData } from "./font-types";
+import type { TrueTypeFontData } from "./types";
+
+export type { TrueTypeFontData } from "./types";
 
 const readU16 = (bytes: Uint8Array, offset: number): number => (bytes[offset] << 8) | bytes[offset + 1];
 const readI16 = (bytes: Uint8Array, offset: number): number =>
@@ -17,18 +19,17 @@ const tagAt = (bytes: Uint8Array, offset: number): string =>
     return String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
 };
 
-interface TableSlice
+export interface TableSlice
 {
     offset: number;
     length: number;
 }
 
-const readTables = (bytes: Uint8Array): Map<string, TableSlice> =>
+export const readSfntTables = (bytes: Uint8Array): Map<string, TableSlice> =>
 {
     if(bytes.length < 12) { throw new Error("Invalid TrueType font: file is too short"); }
     const version = readU32(bytes, 0);
-    if(version === 0x4f54544f) { throw new Error("CFF/OpenType fonts are not supported; use TrueType (.ttf)"); }
-    if(version !== 0x00010000 && version !== 0x74727565)
+    if(version !== 0x00010000 && version !== 0x74727565 && version !== 0x4f54544f)
     {
         throw new Error("Invalid TrueType font: missing sfnt header");
     }
@@ -83,7 +84,7 @@ const readNameEntries = (bytes: Uint8Array, table: TableSlice, names: Map<number
     }
 };
 
-const readNames = (bytes: Uint8Array, table: TableSlice | undefined, fallback: string): { fontName: string; postScriptName: string } =>
+export const readNames = (bytes: Uint8Array, table: TableSlice | undefined, fallback: string): { fontName: string; postScriptName: string } =>
 {
     const names = new Map<number, string>();
     if(table) { readNameEntries(bytes, table, names); }
@@ -170,7 +171,7 @@ const readFormat4 = (bytes: Uint8Array, table: TableSlice, map: Map<number, numb
     }
 };
 
-const buildCmap = (bytes: Uint8Array, cmap: TableSlice | undefined): Map<number, number> =>
+export const buildCmap = (bytes: Uint8Array, cmap: TableSlice | undefined): Map<number, number> =>
 {
     const map = new Map<number, number>();
     if(!cmap) { return map; }
@@ -235,7 +236,8 @@ const parseTables = (bytes: Uint8Array, tables: Map<string, TableSlice>): TrueTy
 
 export const parseTrueTypeFont = (bytes: Uint8Array, fallbackName = "PQFont"): TrueTypeFontData =>
 {
-    const tables = readTables(bytes);
+    const tables = readSfntTables(bytes);
+    if(tables.has("CFF ")) { throw new Error("CFF/OpenType fonts are not supported; use TrueType (.ttf)"); }
     const parsed = parseTables(bytes, tables);
     if(parsed.fontName === "PQFont") { parsed.fontName = fallbackName; }
     if(parsed.postScriptName === "PQFont") { parsed.postScriptName = fallbackName; }

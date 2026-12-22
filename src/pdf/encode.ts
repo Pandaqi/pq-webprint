@@ -1,4 +1,4 @@
-import { storedZlibBytes, deflateZlib } from "../shared/zlib";
+import { storedZlibBytes, deflateZlib } from "../shared/codec/zlib";
 
 export { storedZlibBytes, deflateZlib };
 

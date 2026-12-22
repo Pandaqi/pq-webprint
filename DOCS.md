@@ -5,11 +5,11 @@ One zero-dependency package with small pieces you can import separately:
 - **Paginate lane** — turns HTML into fixed-size `.webprint-page` elements and prints them.
 - **PDF lane** — writes PDF bytes directly; the core is DOM-free.
 - **Reader** — mounts text, Markdown, HTML or a URL in a clean reading widget.
+- **SVG and documents** — SVG to PNG or vector PDF, and data blocks to a PDF: [guide](docs/guide/svg.md).
 - **EPUB** — packs reflowable books or fixed-layout pages into EPUB 3 archives.
 - **Markup** — shared sanitizer and text/Markdown converters used by the reader and EPUB.
 - **Book config** — one `.printconfig` JSON builds PDF, EPUB and reader output for a whole book, with inheritance, locales and JS hooks.
 - **Editor** — optional shadow-DOM UI to upload files, tweak a config and preview PDF, EPUB and Reader live.
-- **Shared core** — units, paper sizes, bytes, ZIP/XML, compression and downloads.
 
 The lanes do not import each other. See [architecture](https://github.com/Pandaqi/pq-webprint/blob/main/docs/architecture.md) for the layer map.
 

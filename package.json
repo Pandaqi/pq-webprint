@@ -82,6 +82,14 @@
       "types": "./dist/epub/index.d.ts",
       "default": "./dist/epub/index.js"
     },
+    "./svg": {
+      "types": "./dist/svg/index.d.ts",
+      "default": "./dist/svg/index.js"
+    },
+    "./pdf/layout": {
+      "types": "./dist/pdf/layout/render-document.d.ts",
+      "default": "./dist/pdf/layout/render-document.js"
+    },
     "./markup": {
       "types": "./dist/markup/index.d.ts",
       "default": "./dist/markup/index.js"

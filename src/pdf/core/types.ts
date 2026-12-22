@@ -101,6 +101,7 @@ export interface PdfTemplateHandle
     readonly width: number;
     readonly height: number;
     readonly page: PdfPage;
+    readonly group?: boolean;
 }
 
 export interface PdfAttachment
@@ -127,6 +128,7 @@ export interface PdfDocumentOptions
 
 export type PdfContentOp =
     | { type: "raw"; content: string }
+    | { type: "shading"; dict: string }
     | { type: "alpha"; fill: number; stroke: number }
     | { type: "image"; image: PdfImageHandle; x: number; y: number; width: number; height: number; clipX?: number; clipY?: number; clipWidth?: number; clipHeight?: number; opacity?: number }
     | { type: "template"; template: PdfTemplateHandle; x: number; y: number; width: number; height: number; clipX?: number; clipY?: number; clipWidth?: number; clipHeight?: number; opacity?: number }

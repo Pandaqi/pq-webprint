@@ -1,4 +1,4 @@
-import { PNG_SIGNATURE, encodePng, type PngEncodeOptions } from "../../shared/png";
+import { PNG_SIGNATURE, encodePng, type PngEncodeOptions } from "./png-encode";
 import { inflateZlib } from "./inflate";
 
 export { encodePng, PNG_SIGNATURE };

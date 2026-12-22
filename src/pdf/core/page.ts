@@ -109,7 +109,18 @@ export class PdfPage
 
     private pushRaw(content: string): this
     {
+        return this.raw(content);
+    }
+
+    raw(content: string): this
+    {
         this.ops.push({ type: "raw", content });
+        return this;
+    }
+
+    drawShading(dict: string): this
+    {
+        this.ops.push({ type: "shading", dict });
         return this;
     }
 

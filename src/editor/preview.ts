@@ -74,7 +74,7 @@ export const createPreviewController = (): PreviewController =>
         const frame = document.createElement("iframe");
         frame.className = "preview-pdf";
         frame.title = "PDF preview";
-        frame.src = objectUrl;
+        frame.src = `${objectUrl}#navpanes=0&view=FitH`;
         content.append(frame);
     };
 

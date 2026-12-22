@@ -196,6 +196,8 @@ export const renderEditorForm = (
     onFieldChange: (path: string, value: EditorFieldValue) => void,
 ): void =>
 {
+    const openBefore = new Map(Array.from(container.querySelectorAll("details.group"), (node) =>
+        [node.getAttribute("data-group"), (node as HTMLDetailsElement).open] as const));
     container.replaceChildren();
     for(const group of EDITOR_GROUPS)
     {
@@ -203,7 +205,8 @@ export const renderEditorForm = (
         const fields = EDITOR_FIELDS.filter((field) => field.group === group.id && supportsFormat(field.formats, format));
         if(fields.length === 0) { continue; }
         const details = createElement("details", "group");
-        details.open = true;
+        details.setAttribute("data-group", group.id);
+        details.open = openBefore.get(group.id) ?? (group.id === "book" || group.formats !== undefined);
         const summary = createElement("summary", "group-title");
         summary.textContent = group.title;
         details.append(summary);

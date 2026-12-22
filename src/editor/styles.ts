@@ -1,11 +1,11 @@
 export const EDITOR_CSS = `
-:host { display: block; color: #231f1a; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+:host { display: block; height: 100%; color: #231f1a; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 *, *::before, *::after { box-sizing: border-box; }
 .editor {
     --bg: #f4f0e8; --panel: #fffdf9; --ink: #211d18; --muted: #726a5e; --line: #ded5c6;
     --accent: #a94f2b; --accent-soft: #fdf0e7; --accent-ink: #fff8f2; --err: #b3261e; --ok: #2f6b4f;
     background: var(--bg); border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
-    display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 720px;
+    display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: min(720px, 100dvh);
     box-shadow: 0 6px 24px rgba(60, 45, 25, 0.08);
 }
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 13px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }

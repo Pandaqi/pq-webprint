@@ -1,6 +1,6 @@
-import { concatBytes, encodeAscii } from "./bytes";
-import { crc32 } from "./zip";
-import { storedZlibBytes } from "./zlib";
+import { concatBytes, encodeAscii } from "../bytes";
+import { crc32 } from "../zip";
+import { zlibCompress } from "./deflate";
 
 export const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -39,6 +39,15 @@ const flattenPixel = (source: Uint8Array, index: number, background: number): [n
         return ((value * alpha + (255 - alpha) * background + 127) / 255) | 0;
     };
     return [mix(source[index]), mix(source[index + 1]), mix(source[index + 2])];
+};
+
+const filterUp = (rows: Uint8Array, stride: number, height: number): void =>
+{
+    for(let y = height - 1; y > 0; y--)
+    {
+        rows[y * stride] = 2;
+        for(let x = 1; x < stride; x++) { rows[y * stride + x] -= rows[(y - 1) * stride + x]; }
+    }
 };
 
 const pngPixels = (source: Uint8Array, width: number, height: number, options: PngEncodeOptions): {
@@ -82,6 +91,7 @@ const pngPixels = (source: Uint8Array, width: number, height: number, options: P
             rows[out++] = rgb[2];
         }
     }
+    filterUp(rows, width * channels + 1, height);
     return { colorType: keepAlpha ? 6 : 2, rows };
 };
 
@@ -107,7 +117,7 @@ export const encodePng = (
     ihdr[10] = 0;
     ihdr[11] = 0;
     ihdr[12] = 0;
-    const idat = storedZlibBytes(rows);
+    const idat = zlibCompress(rows);
     return concatBytes([
         PNG_SIGNATURE,
         pngChunk("IHDR", ihdr),

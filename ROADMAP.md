@@ -24,6 +24,12 @@
 - Security: RC4-40 and RC4-128 Standard Security encryption with user/owner passwords, permission flags and encrypted strings/streams, including attachments, JavaScript, forms and font dictionaries.
 - `CanvasPdfBuilder`: optional `preset`/`orientation` and `encryption` options alongside the existing `pageWidth`/`pageHeight` API.
 
+### SVG and documents
+
+- `/svg`: own SVG parser, anti-aliased rasterizer and vector PDF backend, with a list of anything it cannot draw and a strict mode.
+- `/pdf/layout`: headings, paragraphs, tables, key-value lists and images flowed over pages.
+- Own deflate for small PNG and PDF files, baseline and progressive JPEG decoding, TrueType and CFF outlines, pair kerning and TrueType subsetting.
+
 ### Paginate
 
 - Page selectors: `:first`, `:left`, `:right`, `:blank` and `:nth()` with numbers, `odd`/`even`, `An+B` and negative formulas.
@@ -82,6 +88,7 @@
 
 ## Possible next steps
 
-- Optional PDF subsetting for smaller embedded TrueType fonts.
+- SVG: patterns, markers, `textPath`, right-to-left and complex scripts, vector soft masks.
+- Subsetting and embedding for CFF fonts in document text.
 - AES encryption in addition to RC4 for newer PDF security expectations.
 - Optional PDF outline/bookmark editing from the editor and multi-locale preview switching in the UI.

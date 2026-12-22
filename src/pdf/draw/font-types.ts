@@ -1,3 +1,7 @@
+import type { TrueTypeFontData } from "../../shared/font/types";
+
+export type { TrueTypeFontData };
+
 export const STANDARD_FONT_NAMES = [
     "Helvetica",
     "Helvetica-Bold",
@@ -16,24 +20,6 @@ export const STANDARD_FONT_NAMES = [
 ] as const;
 
 export type StandardFontName = typeof STANDARD_FONT_NAMES[number];
-
-export interface TrueTypeFontData
-{
-    data: Uint8Array;
-    unitsPerEm: number;
-    bbox: [number, number, number, number];
-    ascent: number;
-    descent: number;
-    italicAngle: number;
-    capHeight: number;
-    stemV: number;
-    numGlyphs: number;
-    numberOfHMetrics: number;
-    advanceOf(gid: number): number;
-    glyphForCodePoint(codePoint: number): number;
-    fontName: string;
-    postScriptName: string;
-}
 
 export interface PdfFontHandle
 {

@@ -92,7 +92,7 @@ export const collectResources = (doc: PdfDocument): UsedResources =>
         scanned.add(page);
         for(const op of page.ops)
         {
-            if(op.type === "raw") { continue; }
+            if(op.type === "raw" || op.type === "shading") { continue; }
             if(op.type === "alpha") { addAlpha(op.fill, op.stroke); continue; }
             if(op.type === "text") { addFont(op.font); continue; }
             if(op.type === "image")

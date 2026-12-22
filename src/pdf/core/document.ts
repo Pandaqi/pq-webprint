@@ -1,10 +1,10 @@
 import { downloadBlob } from "../../shared/download";
 import { toPoints } from "../../shared/units";
-import { storedZlibBytes } from "../../shared/zlib";
+import { zlibCompress } from "../../shared/codec/deflate";
 import { applyPngUpFilter, rgbaToRgb } from "../encode";
-import { decodePng, type DecodedPng } from "../image/png";
+import { decodePng, type DecodedPng } from "../../shared/codec/png-decode";
 import { resolveStandardFontName } from "../draw/standard-fonts";
-import { parseTrueTypeFont } from "../draw/ttf";
+import { parseTrueTypeFont } from "../../shared/font/ttf";
 import { measurePdfText, type PdfTextOptions } from "../draw/text";
 import { pdfPagePreset } from "../features/presets";
 import type { PdfEncryptionOptions } from "../features/security";
@@ -183,12 +183,12 @@ export class PdfDocument
             rgb[dst + 1] = flat[1];
             rgb[dst + 2] = flat[2];
         }
-        const rgbData = storedZlibBytes(applyPngUpFilter(rgb, width, height));
+        const rgbData = zlibCompress(applyPngUpFilter(rgb, width, height));
         const softMask = alpha ? {
             width,
             height,
             format: "flate" as const,
-            data: storedZlibBytes(applyPngUpFilterGray(alpha, width, height)),
+            data: zlibCompress(applyPngUpFilterGray(alpha, width, height)),
             decodeParms: `/Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns ${width}`,
         } : undefined;
         return this.addImage({

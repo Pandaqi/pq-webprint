@@ -9,6 +9,7 @@ export interface ResourcePlan
     templateNames: Map<PdfTemplateHandle, string>;
     fontNames: Map<PdfFontHandle, string>;
     alphaNames: Map<string, string>;
+    shadingNames: Map<string, string>;
     xobjects: { name: string; id: number }[];
     fonts: { name: string; id: number }[];
     alphas: { name: string; id: number }[];
@@ -25,7 +26,7 @@ export interface ResourceIds
 export const buildResourcePlan = (ops: PdfContentOp[], ids: ResourceIds): ResourcePlan =>
 {
     const plan: ResourcePlan = {
-        imageNames: new Map(), templateNames: new Map(), fontNames: new Map(), alphaNames: new Map(),
+        imageNames: new Map(), templateNames: new Map(), fontNames: new Map(), alphaNames: new Map(), shadingNames: new Map(),
         xobjects: [], fonts: [], alphas: [],
     };
     const addImage = (image: PdfImageHandle): void =>
@@ -66,6 +67,11 @@ export const buildResourcePlan = (ops: PdfContentOp[], ids: ResourceIds): Resour
     {
         if(op.type === "alpha") { addAlpha(op.fill, op.stroke); continue; }
         if(op.type === "text") { addFont(op.font); continue; }
+        if(op.type === "shading")
+        {
+            plan.shadingNames.set(op.dict, plan.shadingNames.get(op.dict) ?? `Sh${plan.shadingNames.size}`);
+            continue;
+        }
         if(op.type === "image")
         {
             addImage(op.image);
@@ -99,6 +105,11 @@ export const resourceDict = (plan: ResourcePlan): string =>
         const entries = plan.alphas.map((entry) => `/${entry.name} ${entry.id} 0 R`).join(" ");
         parts.push(`/ExtGState << ${entries} >>`);
     }
+    if(plan.shadingNames.size > 0)
+    {
+        const entries = [...plan.shadingNames].map(([dict, name]) => `/${name} ${dict}`).join(" ");
+        parts.push(`/Shading << ${entries} >>`);
+    }
     return parts.length > 0 ? `<< ${parts.join(" ")} >>` : "<< >>";
 };
 
@@ -108,6 +119,7 @@ export const renderOps = (page: PdfPage, plan: ResourcePlan, ops: PdfContentOp[]
     for(const op of ops)
     {
         if(op.type === "raw") { lines.push(op.content); continue; }
+        if(op.type === "shading") { lines.push(`/${plan.shadingNames.get(op.dict) as string} sh`); continue; }
         if(op.type === "alpha")
         {
             lines.push(`/${plan.alphaNames.get(alphaKey(op.fill, op.stroke)) as string} gs`);
