@@ -1,5 +1,6 @@
 import type { ReaderOptions } from "../reader/types";
 import { resolveBook } from "./content";
+import { decorateChapterHtml } from "./core/decoration-html";
 import { loadPrintConfig } from "./load";
 import { buildEpubBook } from "./epub-book";
 import { buildPdfBook } from "./pdf-book";
@@ -49,7 +50,11 @@ export const buildReaderOutput = (book: ResolvedBook): BookReaderOutput =>
     const reader = book.config.outputs?.reader ?? {};
     const style = book.config.style ?? {};
     const features = book.config.features ?? {};
-    const html = book.chapters.map((chapter) => `<section class="webprint-chapter" data-chapter-id="${chapter.id}">\n${chapter.html}\n</section>`).join("\n");
+    const html = book.chapters.map((chapter) =>
+    {
+        const content = decorateChapterHtml(chapter.html, chapter.epitaph, chapter.signoff);
+        return `<section class="webprint-chapter" data-chapter-id="${chapter.id}">\n${content}\n</section>`;
+    }).join("\n");
     const options: Omit<ReaderOptions, "target" | "source"> = {
         title: book.metadata.title,
         author: book.metadata.author,

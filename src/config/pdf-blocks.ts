@@ -1,3 +1,5 @@
+import type { ResolvedDecoration } from "./core/types";
+
 export interface PdfInlineRun
 {
     text: string;
@@ -20,6 +22,7 @@ export type PdfBlock =
     | { type: "code"; text: string }
     | { type: "rule" }
     | { type: "image"; src: string; alt?: string }
+    | { type: "decoration"; decoration: ResolvedDecoration }
     | { type: "pagebreak" };
 
 export interface ParsedDataUrl

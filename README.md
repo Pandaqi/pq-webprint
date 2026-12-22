@@ -9,9 +9,16 @@ Small, friendly tools for online reading, PDF export, and EPUB export. All in on
 Use two supported paths.
 
 - **Paginate**: turn HTML + paged-media CSS into a printable file, properly formatted.
-- **Code**: turn JS + raw code/data into a printable file, properly formatted. 
+- **Code**: turn JS + raw code/data into a printable file, properly formatted.
 
-One repository holds two packages that share one `.printconfig` format: this TypeScript package and the Python `bookpipe` package in `python/`. The TypeScript side adds the browser editor, web reader and fixed-layout EPUB; the Python side adds MuPDF PDF output, store listings and Draft2Digital/KDP form fill. Covers and wraparound files build in both pipelines from one cover design config, loaded from one `.printconfig` or optional `.coverconfig`, `.wrapconfig` and `.storeconfig` sidecars. A package release bumps both package versions, publishes npm and, when a `PYPI_TOKEN` secret exists, publishes the Python package to PyPI from the same tag. Shared conformance fixtures live in `fixtures/`.
+This repository holds two packages that share one `.printconfig` format.
+
+- **TypeScript**: this package. It adds the browser editor, web reader, fixed-layout EPUB and the print and PDF tools.
+- **Python `bookpipe`**: the package in `python/`. It adds MuPDF PDF output, store listings and Draft2Digital and KDP form fill.
+
+Both packages build covers and wraparounds from one cover config. The config is in `.printconfig`, or in optional `.coverconfig`, `.wrapconfig` and `.storeconfig` sidecars.
+
+A release tag bumps both package versions. It publishes the npm package and, with a `PYPI_TOKEN` secret, also publishes `bookpipe` to PyPI. Shared test fixtures live in `fixtures/`.
 
 Pick from three supported output formats.
 
@@ -54,230 +61,156 @@ This framework is the end result!
 
 This is not a slight against Paged and jsPDF. I am glad they exist, otherwise my old projects would not have been able to exist, and this framework would've taken far longer to figure out. I'm just explaining why I made it!
 
-## Print a page
+## Built with PQ Webprint
+
+These book series use this framework for their print and ebook files.
+
+- [The Saga of Life](https://tiamopastoor.com/books/the-saga-of-life/) by Tiamo Pastoor.
+- [Wildebyte Arcades](https://tiamopastoor.com/series/wildebyte-arcades/) by Tiamo Pastoor, including [Burglars of Bohim](https://tiamopastoor.com/books/wildebyte-arcades/handheld-disk/burglars-of-bohim/) and [One Stroke Wonders](https://tiamopastoor.com/books/wildebyte-arcades/handheld-disk/one-stroke-wonders/).
+- More books and series are on [tiamopastoor.com](https://tiamopastoor.com/books).
+
+## Quick start
+
+### Print a page
 
 ```ts
-import { printPaged } from "@pandaqi/pq-webprint/paginate";
+import { printPaged } from "@pandaqi/pq-webprint/paginate"
 
 await printPaged({
     content: document.getElementById("rulebook"),
     isolate: "both",
-});
+})
 ```
 
-The async `printPaged` function,
+`printPaged` paginates with your page CSS, waits for fonts and images, opens the print dialog and cleans up after printing. Use `paginate` when you only want the paged output.
 
-* Paginates with the page's own CSS.
-* Waits for fonts and images
-* Opens the print dialog
-* And cleans up after printing.
-
-Use `paginate({ content, css })` to get the paged output without printing. It returns `{ root, pages, pageCount, width, height, destroy() }`.
-
-Paged CSS includes many features from the specification like: named pages, margin boxes, running strings, footnotes, multi-column flow, flex/grid row handling, `:nth()` selectors, bleed and crop marks, `@import`, and cross-references.
-
-## Build a PDF
-
-`CanvasPdfBuilder` is the quick path for full-page images. This is all that I needed for my Pandaqi website: stamp the final canvases with high-resolution material onto empty PDF pages. So it became a first-class highway to success!
+### Build a PDF
 
 ```ts
-import { CanvasPdfBuilder } from "@pandaqi/pq-webprint/pdf";
+import { PdfDocument } from "@pandaqi/pq-webprint/pdf"
 
-const pdf = new CanvasPdfBuilder({
-    preset: "a4",
-    orientation: "portrait",
-});
-
-await pdf.addCanvas(cardCanvas);
-await pdf.addImage(backCanvas, "card-back");
-await pdf.download("My Cards");
+const doc = new PdfDocument({ title: "Handout" })
+const page = doc.addPage({ preset: "a5" })
+page.circle(60, 60, 24)
+page.fill()
+page.drawText("Hello!", { x: 24, y: 110, font: "Helvetica-Bold", size: 18 })
+const bytes = doc.toBytes()
 ```
 
-Underneath, `PdfDocument` is a small DOM-free PDF writer with vector paths, standard fonts, TrueType embedding, PNG alpha, templates, links, bookmarks, attachments, JavaScript, AcroForm fields and RC4 encryption.
+For full-page canvas exports, use `CanvasPdfBuilder`. See the [PDF guide](https://pandaqi.github.io/pq-webprint/guide/pdf).
+
+### Export an EPUB
 
 ```ts
-import { PdfDocument } from "@pandaqi/pq-webprint/pdf";
-
-const doc = new PdfDocument({ title: "Handout" });
-const page = doc.addPage({ preset: "a5" });
-page.circle(60, 60, 24);
-page.fill();
-page.drawText("Hello!", { x: 24, y: 110, font: "Helvetica-Bold", size: 18 });
-const bytes = doc.toBytes();
-```
-
-## Draw SVG, write documents
-
-Turn an SVG into a print-ready PNG or a vector PDF, or turn data into an invoice-like PDF. Both are plain TypeScript and run on edge workers too.
-
-```ts
-import { svgToPdf, svgToPng } from "@pandaqi/pq-webprint/svg";
-
-const png = svgToPng(svg, { fonts, dpi: 300 });
-const pdf = svgToPdf(svg, { fonts, strict: true });
-```
-
-See [the SVG and documents guide](docs/guide/svg.md).
-
-## Build an EPUB
-
-There are two types: reflowable and fixed. 
-
-**Reflowable** is the default. Behind the scenes, ebooks are just web pages that use CSS for styling and automatically adapt to ereaders. That is easy to support when your book is mostly text, and often what you want.
-
-**Fixed** is useful when you have a complicated layout, such as a picture book, and need to ensure everything is exactly in the right place.
-
-```ts
-import { buildReflowableEpub } from "@pandaqi/pq-webprint/epub";
+import { buildReflowableEpub } from "@pandaqi/pq-webprint/epub"
 
 const bytes = await buildReflowableEpub({
     title: "My Book",
-    author: "Pandaqi",
-    chapters: [
-        { title: "One", markdown: "# First chapter\n\nHello reader." },
-        { title: "Two", html: "<p>A second chapter.</p>" },
-    ],
-});
+    chapters: [{ title: "One", markdown: "# First chapter\n\nHello reader." }],
+})
 ```
 
-Need exact page layouts? `buildFixedLayoutEpub({ title, pageWidth, pageHeight, pages })` packs image or HTML pages into a pre-paginated EPUB.
+Use `buildFixedLayoutEpub` for picture books and exact page layouts.
 
-
-## Mount a reader
-
-This is nothing fancy. I just wanted a proper "reader" you could mount into any website and that made reading these stories a joy. As similar to reading a book as it could be.
+### Mount a reader
 
 ```ts
-import { mountReader } from "@pandaqi/pq-webprint/reader";
+import { mountReader } from "@pandaqi/pq-webprint/reader"
 
 const reader = mountReader({
     target: "#story",
     source: "# Chapter One\n\nOnce upon a time...",
     format: "markdown",
     title: "My Story",
-    theme: "auto",
     persistKey: "my-story",
-});
+})
 ```
 
-The reader renders in shadow DOM with a table of contents, keyboard navigation, themes, progress tracking, optional saved position and paged mode. It also opens EPUB files (`source: { epub }` or raw bytes) and embeds PDFs (`source: { pdf }` or bytes) with automatic detection.
+The shadow-DOM reader supports themes, a table of contents, keyboard navigation, progress, paged mode, EPUB and PDF sources. Use `defineReaderElement()` for `<pq-reader>`.
 
-The function `defineReaderElement()` gives you a `<pq-reader>` custom element.
-
-
-## Build a whole book from config
-
-One JSON file (`.printconfig` or `.webprintconfig`) can define metadata, chapters, style, enabled outputs, languages and hooks. Configs can `include` fragments or `extends` a series template.
+### Build a book from config
 
 ```json
 {
-    "extends": "series.printconfig",
+    "formatVersion": 1,
     "metadata": { "title": "The Moon Garden", "author": "Pandaqi" },
-    "content": { "chapters": [{ "file": "chapter-1.md" }, { "file": "chapter-2.md" }] },
-    "outputs": {
-        "pdf": { "page": { "preset": "a5", "margin": "18mm" } },
-        "epub": { "layout": "reflowable" },
-        "reader": { "theme": "sepia", "mode": "paged" }
-    }
+    "content": { "chapters": [{ "file": "chapter-1.md" }] },
+    "pdf": { "page": { "preset": "a5", "margin": "18mm" } },
+    "epub": { "layout": "reflowable" },
+    "reader": { "theme": "sepia", "mode": "paged" }
 }
 ```
 
 ```ts
-import { buildBook } from "@pandaqi/pq-webprint/config";
+import { buildBook } from "@pandaqi/pq-webprint/config"
 
 const result = await buildBook({
-    config: "https://example.com/books/moon.printconfig",
-    files: { "chapter-1.md": chapterOne, "chapter-2.md": chapterTwo, "cover.png": coverBytes },
-});
-// result.pdf, result.epub, result.reader
+    config: "https://example.com/moon.printconfig",
+    files: { "chapter-1.md": chapterOne, "cover.png": coverBytes },
+})
 ```
 
-`buildBook` accepts a URL, a JSON string or a config object. For local files in Node, `@pandaqi/pq-webprint/config/node` exports `buildBookFromFiles` and `loadPrintConfigFromFiles`:
+Or build from the command line:
 
-```ts
-import { buildBookFromFiles } from "@pandaqi/pq-webprint/config/node";
-
-const result = await buildBookFromFiles("moon.printconfig", { baseDir: "books" });
-```
-
-Put locales in the same file under `locales` or use one config file per language, such as `moon.nl.printconfig`. The shared format also accepts top-level `pdf`, `epub` and `reader` blocks, `languages`, `source` parts, `injections` snippets and combined `hooks` lists; the loaders normalize legacy keys and pick the runtime's own hook module. A Node CLI ships with the package:
-
-```sh
+```bash
 bunx pq-webprint validate moon.printconfig
-bunx pq-webprint plan moon.printconfig --json
 bunx pq-webprint build moon.printconfig --out out --format pdf,epub,reader
 ```
 
-See [the config guide](docs/guide/config.md) for the full key list and the cross-language comparison.
+Chapter decorations can live in Markdown frontmatter. This shows an icon and `Badge: 7` under the heading.
 
+```markdown
+---
+title: A Quiet Morning
+epitaph: "Badge: 7"
+epitaph-image: images/star.png
+epitaph-alt: Star icon
+---
+```
 
-## Edit in the browser
+See the [book config guide](https://pandaqi.github.io/pq-webprint/guide/config) and [decorations guide](https://pandaqi.github.io/pq-webprint/guide/decorations).
 
-The optional `@pandaqi/pq-webprint/editor` module mounts a shadow-DOM UI: upload your chapters and config, change settings, edit raw JSON or hooks, and switch between live PDF, EPUB and Reader previews. Format-specific settings appear only on the matching tab. It is fully tree-shaken out unless you import `/editor`.
+### Edit in the browser
 
 ```ts
-import { mountEditor } from "@pandaqi/pq-webprint/editor";
+import { mountEditor } from "@pandaqi/pq-webprint/editor"
 
-mountEditor({ target: "#editor", format: "pdf" });
+mountEditor({ target: "#editor", format: "pdf" })
 ```
 
-For script tags use `dist/pq-webprint.editor.global.js`, which exposes both `PQ_WEBPRINT` and `PQ_WEBPRINT_EDITOR`.
+Upload files, edit the config or hooks and preview PDF, EPUB, reader, cover and wrap output. The editor is a separate entry. For a script tag, use `dist/pq-webprint.editor.global.js`.
 
+## Screenshots
 
-## Browser script
+![The PQ Webprint reader](docs/public/screenshots/reader.png)
 
-In case you don't want to import the library. Just include the `.js` script and use the global it exposes to do what you need.
+![The browser editor with a live preview](docs/public/screenshots/editor.png)
 
-```html
-<script src="https://unpkg.com/@pandaqi/pq-webprint/dist/pq-webprint.global.js"></script>
-<script>
-    PQ_WEBPRINT.printPaged({ content: document.querySelector("#content") });
-</script>
-```
+More screenshots are in the [docs](https://pandaqi.github.io/pq-webprint/).
 
-The main `pq-webprint.global.js` bundle includes the config pipeline but not the editor. Use `pq-webprint.editor.global.js` when you want the editor too.
+## Documentation and development
 
-## Imports
-
-| Import | What it gives you |
-| --- | --- |
-| `@pandaqi/pq-webprint` | Paginate + PDF lanes |
-| `@pandaqi/pq-webprint/paginate` | Pagination, printing, style collection |
-| `@pandaqi/pq-webprint/paginate/css` | CSS parser and page/content helpers |
-| `@pandaqi/pq-webprint/pdf` | PDF writer, canvas builder, fonts, forms, encryption, encoders |
-| `@pandaqi/pq-webprint/reader` | `mountReader`, `defineReaderElement` |
-| `@pandaqi/pq-webprint/epub` | Reflowable and fixed-layout EPUB builders |
-| `@pandaqi/pq-webprint/svg` | SVG to PNG and vector PDF |
-| `@pandaqi/pq-webprint/pdf/layout` | Data blocks to a paged PDF document |
-| `@pandaqi/pq-webprint/markup` | HTML sanitizer and text/Markdown converters |
-| `@pandaqi/pq-webprint/config` | `.printconfig` loading, locales, hooks and whole-book exports |
-| `@pandaqi/pq-webprint/config/node` | Filesystem loaders and dynamic hook imports for Node |
-| `@pandaqi/pq-webprint/editor` | Optional browser editor UI with live PDF/EPUB/Reader previews |
-| `@pandaqi/pq-webprint/global` | Same full API without touching `globalThis` |
-
-## Learn more
-
-- [Documentation](DOCS.md)
-- [Architecture decision](https://github.com/Pandaqi/pq-webprint/blob/main/docs/architecture.md)
-- [Benchmarks against Paged.js and jsPDF](https://github.com/Pandaqi/pq-webprint/blob/main/docs/benchmarks.md)
+- [Documentation](https://pandaqi.github.io/pq-webprint/)
+- [API reference](https://pandaqi.github.io/pq-webprint/guide/api)
+- [Python `bookpipe`](python/README.md)
+- [Architecture](https://pandaqi.github.io/pq-webprint/architecture)
+- [Benchmarks](https://pandaqi.github.io/pq-webprint/benchmarks)
 - [Roadmap](ROADMAP.md)
 
-## Development
-
-```sh
+```bash
 bun install
 bun run lint
-bun run typecheck
 bun run build
-bun run test              # TypeScript unit tests
-bun run test:python       # Python bookpipe tests (pip install -e ./python first)
-bun run test:browser      # real Chrome checks (build first)
-bun run benchmark         # measure against Paged.js and jsPDF
+bun run typecheck
+bun run test
+bun run test:python
+bun run test:browser
+bun run benchmark
 bun run docs:build
 ```
 
-`bun run benchmark` expects local reference builds at `../references/jspdf/dist/jspdf.umd.min.js` and `../references/pagedjs/dist/paged.polyfill.js`. Fetch the Paged.js 0.4.3 polyfill with:
-
-```sh
-curl -L -sS -o ../references/pagedjs/dist/paged.polyfill.js https://unpkg.com/pagedjs@0.4.3/dist/paged.polyfill.js
-```
+- `bun run test:python` needs `python -m pip install -e "./python"`.
+- `bun run test:browser` needs Chrome and a fresh build.
+- `bun run benchmark` needs reference builds at `../references/jspdf/dist/jspdf.umd.min.js` and `../references/pagedjs/dist/paged.polyfill.js`.
+- Fetch the Paged.js 0.4.3 polyfill with:
+  `curl -L -sS -o ../references/pagedjs/dist/paged.polyfill.js https://unpkg.com/pagedjs@0.4.3/dist/paged.polyfill.js`

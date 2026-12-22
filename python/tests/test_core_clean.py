@@ -11,14 +11,9 @@ from pathlib import Path
 
 CORE = Path(__file__).resolve().parents[1] / "bookpipe"
 FORBIDDEN = (
-    r"saga of life",
-    r"de levenssaga",
-    r"levenssaga",
-    r"tiamo",
-    r"pastoor",
-    r"rode panda",
-    r"wayward",
     r"\bsaga\b",
+    r"\bprivate series\b",
+    r"\bexample project\b",
 )
 
 

@@ -17,6 +17,9 @@ class Chapter:
     display_number: int | None = None
     heading: bool = True
     layout: str = "default"
+    id: str = ""
+    epitaph: dict | None = None
+    signoff: dict | None = None
 
     @property
     def label(self) -> str:

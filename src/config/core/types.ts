@@ -38,6 +38,30 @@ export interface PrintConfigTitlePageLine
     style?: PrintConfigTitleLineStyle;
 }
 
+export type PrintConfigDecorationValue = string | boolean | PrintConfigDecoration;
+
+export interface PrintConfigDecoration
+{
+    enabled?: boolean;
+    mode?: "explicit" | "all";
+    placement?: string;
+    layout?: "stack" | "inline";
+    class?: string;
+    param?: string;
+    values?: Record<string, object | string | number> | (string | number | object)[];
+    counter?: boolean | number | { start?: number; step?: number };
+    chapterNumber?: boolean;
+    indexBy?: string;
+    text?: string;
+    template?: string;
+    image?: string;
+    imageAlt?: string;
+    alt?: string;
+    html?: string;
+    css?: string;
+    style?: Record<string, string | number | boolean>;
+}
+
 export interface PrintConfigChapter
 {
     id?: string;
@@ -51,6 +75,22 @@ export interface PrintConfigChapter
     html?: string;
     text?: string;
     part?: string;
+    epitaph?: PrintConfigDecorationValue;
+    signoff?: PrintConfigDecorationValue;
+}
+
+export interface ResolvedDecoration
+{
+    kind: "epitaph" | "signoff";
+    placement: "above" | "below";
+    layout: "stack" | "inline";
+    className: string;
+    style: Record<string, string | number | boolean>;
+    html: string;
+    text: string;
+    image?: string;
+    imageAlt?: string;
+    markup: string;
 }
 
 export interface PrintConfigChapterMeta
@@ -67,6 +107,8 @@ export interface PrintConfigContent
     frontMatter?: PrintConfigChapter[];
     backMatter?: PrintConfigChapter[];
     chapterMeta?: PrintConfigChapterMeta[];
+    epitaph?: PrintConfigDecorationValue;
+    signoff?: PrintConfigDecorationValue;
 }
 
 export interface PrintConfigSourcePart
@@ -271,6 +313,9 @@ export interface ResolvedChapter
     numbered: boolean;
     heading: boolean;
     layout: "default" | "centered";
+    epitaph?: ResolvedDecoration;
+    signoff?: ResolvedDecoration;
+    sourceConfig?: PrintConfigChapter;
 }
 
 export interface BookHooks

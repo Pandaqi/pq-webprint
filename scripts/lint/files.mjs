@@ -37,7 +37,7 @@ const isKebabName = (name) =>
 {
     if(name.startsWith(".")) { return true; }
     if(ROOT_ALLOWED.has(name) || ROOT_MARKDOWN.includes(name)) { return true; }
-    const stripped = name.replace(/\.(test|spec)\.(ts|js|mjs)$/, "").replace(/\.(ts|js|mjs|mts|md|css|html)$/, "");
+    const stripped = name.replace(/\.(test|spec)\.(ts|js|mjs)$/, "").replace(/\.(ts|js|mjs|mts|md|css|html|png|jpg|jpeg|webp|svg)$/, "");
     return KEBAB.test(stripped);
 };
 
@@ -71,7 +71,8 @@ export const lintLineCounts = (root, entries) =>
 {
     const errors = [];
     const candidates = entries.files.filter((file) =>
-        [...SOURCE_DIRS, ...DOC_DIRS].some((dir) => file.startsWith(`${dir}/`)) || ROOT_MARKDOWN.includes(file));
+        !/\.(png|jpg|jpeg|webp|gif|ico|woff2?|ttf|otf)$/i.test(file)
+        && ([...SOURCE_DIRS, ...DOC_DIRS].some((dir) => file.startsWith(`${dir}/`)) || ROOT_MARKDOWN.includes(file)));
     for(const file of candidates)
     {
         const full = join(root, file);

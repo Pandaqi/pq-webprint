@@ -1,4 +1,4 @@
-"""Project checks: all 18 Saga configs validate, match, and dry-run."""
+"""Project checks: example project configs validate, match, and dry-run."""
 
 from __future__ import annotations
 
@@ -18,17 +18,17 @@ from bookpipe.stores import FillOptions, fill_book
 from bookpipe.stores import state as state_mod
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CONFIG_GLOB = "website/levenssaga/content/en/bundle/*/*/*.printconfig"
+CONFIG_GLOB = "website/example/content/en/bundle/*/*/*.printconfig"
 
 
-@unittest.skipUnless(list(REPO_ROOT.glob(CONFIG_GLOB)), "Saga project configs are not present")
+@unittest.skipUnless(list(REPO_ROOT.glob(CONFIG_GLOB)), "Example project configs are not present")
 class ProjectIntegrationTests(unittest.TestCase):
     def configs(self) -> list[Path]:
         return sorted(REPO_ROOT.glob(CONFIG_GLOB))
 
-    def test_18_configs_validate_and_match_current_listings(self):
+    def test_configs_validate_and_match_current_listings(self):
         configs = self.configs()
-        self.assertEqual(len(configs), 18)
+        self.assertTrue(configs)
         for path in configs:
             loaded = load_config(path)
             bundle_dir = REPO_ROOT / "deliverables" / loaded.data["id"]

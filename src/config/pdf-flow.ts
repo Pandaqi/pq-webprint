@@ -3,8 +3,9 @@ import { PdfDocument, readJpegSize } from "../pdf";
 import { pdfPagePreset } from "../pdf/features/presets";
 import type { PdfColor, PdfImageHandle, PdfPage } from "../pdf";
 import { parseDataUrl, parseChapterBlocks, type PdfBlock, type PdfInlineRun } from "./pdf-blocks";
+import { renderDecoration } from "./pdf-decoration-render";
 import type {
-    BookHooks, PrintConfigHeaderFooter, PrintConfigPdf, ResolvedBook, ResolvedChapter,
+    BookHooks, PrintConfigHeaderFooter, PrintConfigPdf, ResolvedBook, ResolvedChapter, ResolvedDecoration,
 } from "./core/types";
 
 export interface PageBox { width: number; height: number; }
@@ -41,7 +42,7 @@ export interface PdfSettings
     hooks?: BookHooks;
 }
 
-interface RenderState
+export interface RenderState
 {
     doc: PdfDocument;
     settings: PdfSettings;
@@ -415,6 +416,7 @@ const renderBlocks = (state: RenderState, blocks: PdfBlock[], box: ContentBox, d
         if(block.type === "code") { renderCode(state, block.text, box); continue; }
         if(block.type === "rule") { renderRule(state, box); continue; }
         if(block.type === "image") { renderImage(state, block, box); continue; }
+        if(block.type === "decoration") { renderDecoration(state, block.decoration, box, (innerState, html, htmlBox) => renderBlocks(innerState, parseChapterBlocks(html), htmlBox)); continue; }
         if(block.type === "quote") { renderBlocks(state, block.blocks, { x: box.x + 16, width: Math.max(40, box.width - 16) }, depth + 1); }
     }
 };
@@ -422,10 +424,16 @@ const chapterBlocks = (chapter: ResolvedChapter): PdfBlock[] =>
 {
     const blocks = parseChapterBlocks(chapter.html);
     const first = blocks[0];
-    if(first && first.type === "heading") { return blocks; }
-    if(!chapter.heading) { return blocks; }
-    return [{ type: "heading", level: 1, runs: [{ text: chapter.title }], text: chapter.title }, ...blocks];
+    const heading: PdfBlock[] = [];
+    if(first && first.type === "heading") { heading.push(first); }
+    else if(chapter.heading) { heading.push({ type: "heading", level: 1, runs: [{ text: chapter.title }], text: chapter.title }); }
+    const body = first && first.type === "heading" ? blocks.slice(1) : blocks;
+    const epitaph = decorationBlocks(chapter.epitaph);
+    const signoff = decorationBlocks(chapter.signoff);
+    if(chapter.epitaph?.placement === "above") { return [...epitaph, ...heading, ...body, ...signoff]; }
+    return [...heading, ...epitaph, ...body, ...signoff];
 };
+const decorationBlocks = (decoration?: ResolvedDecoration): PdfBlock[] => decoration ? [{ type: "decoration", decoration }] : [];
 export const embedImageBytes = async (doc: PdfDocument, bytes: Uint8Array): Promise<PdfImageHandle | null> =>
 {
     const isPng = bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
@@ -446,6 +454,8 @@ const collectImageSources = (blocks: PdfBlock[], out: Set<string>): void =>
     for(const block of blocks)
     {
         if(block.type === "image") { out.add(block.src); }
+        if(block.type === "decoration" && block.decoration.image) { out.add(block.decoration.image); }
+        if(block.type === "decoration" && block.decoration.html) { collectImageSources(parseChapterBlocks(block.decoration.html), out); }
         if(block.type === "quote") { collectImageSources(block.blocks, out); }
     }
 };

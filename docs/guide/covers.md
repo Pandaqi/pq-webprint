@@ -1,14 +1,42 @@
 # Covers and wraparounds
 
-The `cover` block describes a cover declaratively. The same spec compiles to SVG in TypeScript (browser, Node and editor) and in the Python `bookpipe` pipeline, then rasterizes through Chrome or the browser canvas. No code changes are needed for a new design.
+The `cover` block describes a cover in JSON. The same config becomes SVG in TypeScript, the browser editor and Python `bookpipe`. Then Chrome or the browser canvas turns it into images and PDFs. New designs need no code changes.
+
+![The Small Lantern cover built from the example printconfig](/screenshots/cover.jpg)
+
+## Quick start
+
+```bash
+pq-webprint cover book.printconfig --out out --pages 240 --paper cream --lossless
+```
+
+The CLI writes front covers and every configured wraparound PDF. `--pages` sets the interior page count used for spine width. The TypeScript CLI does not count the interior PDF, so pass `--pages` or set `cover.pages` when you build wraps.
+
+From TypeScript:
+
+```ts
+import { buildCoverFiles } from "@pandaqi/pq-webprint/cover"
+import { loadPrintConfigFromFiles } from "@pandaqi/pq-webprint/config/node"
+import { createChromeCoverRenderer } from "@pandaqi/pq-webprint/cover/node"
+
+const config = await loadPrintConfigFromFiles("book.printconfig")
+const result = await buildCoverFiles({
+    config,
+    cover: config.cover,
+    renderer: createChromeCoverRenderer(),
+    pages: 240,
+})
+```
+
+In the browser editor, open the `Cover` and `Wrap` tabs for live previews and downloads.
 
 ## Config shape
 
 A cover config can live inline in `.printconfig` or in separate sidecar files:
 
 - `.coverconfig` holds the cover design: `dpi`, `trim`, `fonts`, `assets`, `vars`, `texts`, `front`, `back`, `spine`, `blurb`, `css`, `targets`, `paper`, `lossless`, `editions`, `platforms` and `pages`.
-- `.wrapconfig` holds wraparound settings and target overrides. Its keys merge into the cover block; `targets` can override `spinePerPage`, `spineExtra`, `bleed`, `bleedX`, `bleedY`, `wrap`, `hinge`, `minPages`, `maxPages`, `spineTextMinPages`, `papers`, `safe`, `spineMargin`, `strict`, `barcode`, `defaultPaper`, `fileName` and `fileKey` per platform and edition.
-- `.storeconfig` holds publishing and store forms: `publish` platforms/editions and per-language `store` metadata (description, keywords, `keywordsByPlatform`, categories, `categoryPaths`, prices, print options, reading age, locale).
+- `.wrapconfig` holds wraparound settings and target overrides. Its keys merge into the cover block.
+- `.storeconfig` holds publishing and store form data: `publish` platforms and editions, plus per-language store metadata such as descriptions, keywords, categories, prices and print options.
 
 Reference a sidecar by path or with overrides:
 
@@ -27,11 +55,22 @@ Reference a sidecar by path or with overrides:
 }
 ```
 
-Sidecar `fonts` and `assets` entries take a path (or `{ "path", "width", "height" }`). Asset and font references resolve relative to the sidecar file; inline overrides resolve relative to the printconfig. Sidecars support `extends` and `include` like normal configs. `.printconfig` alone still works.
+- Sidecar `fonts` and `assets` entries take a path or `{ "path", "width", "height" }`.
+- Asset and font references resolve relative to the sidecar file.
+- Inline overrides resolve relative to the printconfig.
+- Sidecars support `extends` and `include` like normal configs.
+- A plain `.printconfig` without sidecars still works.
 
 ## Platforms, editions and output names
 
-`cover.editions` and `cover.platforms` are lists of names. They are not limited to built-in values: any string in those lists is built when `targets` defines a measurement table for that platform and edition pair. Built-in tables exist for `kdp` (`paperback`, `hardcover`) and `d2d` (`paperback`). A target for a new store or edition starts from generic defaults (white and cream paper, `0.125` in bleed, no spine extra) and must set its real values:
+`cover.editions` and `cover.platforms` are lists of names. Any string works when `targets` defines a measurement table for that platform and edition pair.
+
+Built-in tables exist for:
+
+- `kdp`: `paperback`, `hardcover`
+- `d2d`: `paperback`
+
+A new platform or edition starts from generic defaults: white and cream paper, 0.125 inch bleed, no spine extra. Set its real values in `targets`.
 
 ```json
 {
@@ -61,103 +100,192 @@ Sidecar `fonts` and `assets` entries take a path (or `{ "path", "width", "height
 }
 ```
 
-A platform block can also hold fields directly (applied to every edition) or an `all` block, and only the fields you set override the base or generic table. A pair with no target is skipped with a warning.
+- A platform block can hold fields directly for every edition, or an `all` block.
+- Only the fields you set override the base or generic table.
+- A pair with no target is skipped with a warning.
 
-Default wrap file names are `<edition>-wraparound` for `kdp` and `<edition>-wraparound-<platform>` for other platforms, with a `.pdf` extension. Set `fileName` on a target to override the base name (folders and `.pdf`/`.png` suffixes are stripped); set `fileKey` to override the manifest entry key. Custom platforms and editions therefore need no code changes in TypeScript, Python, the CLI or the editor.
+Target override keys:
+
+- Spine and pages: `spinePerPage`, `spineExtra`, `minPages`, `maxPages`, `spineTextMinPages`, `pages`.
+- Geometry: `bleed`, `bleedX`, `bleedY`, `wrap`, `hinge`, `trim`.
+- Safety: `papers`, `defaultPaper`, `safe`, `spineMargin`, `strict`.
+- Extras: `barcode`, `fileName`, `fileKey`.
+
+Wrap file names:
+
+- `kdp`: `<edition>-wraparound.pdf`
+- Other platforms: `<edition>-wraparound-<platform>.pdf`
+- `fileName` overrides the base name. Folders and `.pdf` or `.png` suffixes are stripped.
+- `fileKey` overrides the manifest entry key.
+- Custom platforms and editions need no code changes in TypeScript, Python, the CLI or the editor.
 
 ## Panels and layers
 
-`front`, `back` and `spine` each accept `background`, `textColor`, `css`, `assets`, `fonts`, and either `layers` (or `elements`) or raw `html` / `htmlFile`.
+`front`, `back` and `spine` each accept `background`, `textColor`, `css`, `assets`, `fonts`, and either `layers` (or `elements`) or raw `html` or `htmlFile`.
 
-A layer has a `type` or infers it: `image` (`image`/`src`/`asset`), `text` (`text`/`value`), `rect`/`shape` (`fill`, optional gradient, `stroke`, `radius`), `html` (`html`), or `group` (`children`/`layers`/`elements`).
+A layer takes its `type` or infers it:
+
+- `image`: `image`, `src` or `asset`
+- `text`: `text` or `value`
+- `rect` or `shape`: `fill`, optional gradient, `stroke`, `radius`
+- `html`: raw markup
+- `group`: `children`, `layers` or `elements`
 
 Shared layer keys:
 
-- Position: `x`, `y` (fraction of content box, or panel box when `space: "panel"`), `dx`, `dy`, `anchorX`, `anchorY`, `scale`, `rotate`, `flipX`, `flipY`.
+- Position: `x`, `y`, `dx`, `dy`, `anchorX`, `anchorY`, `scale`, `rotate`, `flipX`, `flipY`.
+- `x` and `y` are fractions of the content box. Use `space: "panel"` to measure against the panel box.
 - Size: `w`, `h` as fractions of the box, or `wPx`, `hPx` at 300-DPI design pixels.
-- Styling: `opacity`, `blendMode`, `glow: { color, blur }`, `filter`, `clip: { wPx, hPx, w, h, anchorX, anchorY, dx, dy }`.
-- Visibility and templating: `when`/`if` hides a layer for empty/false values; `template: false` disables token replacement for text or HTML.
+- Styling: `opacity`, `blendMode`, `glow`, `filter`.
+- Clipping: `clip` with `wPx`, `hPx`, `w`, `h`, `anchorX`, `anchorY`, `dx`, `dy`.
+- Visibility: `when` or `if` hides a layer for empty or false values.
+- Templating: `template: false` disables token replacement for text or HTML.
 
-Text layers add `font`, `size`, `fill` or `fillGradient: { colors, direction }`, `gradientHeight`, `stroke`, `strokeWidth`, `strokeAlign`, `glow: { color, blur }`, `lineHeight`, `lineHeightLowercase`, `splitWords`, `smallCaps: { scale }`, `align`, `letterSpacing`, `wrap` (HTML foreignObject paragraph box using `w`/`h`), `textTransform` and `autoSize`. Centered single-line text is optically centered on its anchor point using the font's cap height (`OS/2.sCapHeight / unitsPerEm`), so rotated and horizontal spine text, badges and headings center on their box in both engines.
+Text layers add:
 
-`autoSize` is opt-in. Use `{ "sizes": [225, 195, 175, 155, 135, 115], "maxWidth": 0.84 }` (or a plain `sizes` array) to try stepped font sizes from largest to smallest and use the first whose widest text line fits `maxWidth` as a fraction of the content box width (use `space: "panel"` to measure against the panel). Without `autoSize`, the engine never changes a font size; safe-area checks only flag overflow and suggest lowering the size or adding `autoSize`.
+- `font`, `size`, `fill` or `fillGradient` with `colors` and `direction`, `gradientHeight`.
+- `stroke`, `strokeWidth`, `strokeAlign`, `glow`.
+- `lineHeight`, `lineHeightLowercase`, `splitWords`, `smallCaps`, `align`, `letterSpacing`.
+- `wrap` for a paragraph box using `w` and `h`, `textTransform` and `autoSize`.
 
-Image layers add `fit` (`fill`, `cover`, `contain`) and draw with their intrinsic aspect ratio when only one dimension is given.
+Centered single-line text is optically centered on its anchor using the font cap height. That keeps horizontal and rotated spine text, badges and headings centered in both engines.
 
-Raw HTML panels or HTML layers receive `assets` data URLs and template fields, so custom markup can sit next to declarative layers.
+### Auto-size text
+
+`autoSize` is opt-in. It tries stepped font sizes from largest to smallest and uses the first size whose widest line fits `maxWidth`.
+
+```json
+{
+    "autoSize": {
+        "sizes": [225, 195, 175, 155, 135, 115],
+        "maxWidth": 0.84
+    }
+}
+```
+
+- A plain `sizes` array works too.
+- `maxWidth` is a fraction of the content box width.
+- Use `space: "panel"` to measure against the panel.
+- Without `autoSize`, the engine never changes a font size. Safe-area checks only flag overflow and suggest lowering the size or adding `autoSize`.
+
+Image layers add `fit`: `fill`, `cover` or `contain`. When only one dimension is set, the image keeps its intrinsic aspect ratio.
+
+Raw HTML panels and layers receive `assets` data URLs and template fields. Custom markup can sit next to declarative layers.
 
 ## Template tokens
 
-Strings use <code v-pre>{{path|filter}}</code>. Paths read metadata, source, `texts`, `vars` and flattened vars (for example <code v-pre>{{title}}</code>, <code v-pre>{{number}}</code>, <code v-pre>{{blurb}}</code>, <code v-pre>{{vars.frameY}}</code>, <code v-pre>{{assets.painting}}</code>). Filters: `upper`, `lower`, `trim`, `title`, `default:fallback`, `add:n`, `binary:bits`, `pad:width`, `replace:a=b`.
+Strings use <code v-pre>{{path|filter}}</code>. Paths read metadata, source, `texts`, `vars` and flattened vars.
+
+Examples:
+
+- <code v-pre>{{title}}</code>
+- <code v-pre>{{number}}</code>
+- <code v-pre>{{blurb}}</code>
+- <code v-pre>{{vars.frameY}}</code>
+- <code v-pre>{{assets.painting}}</code>
+
+Filters: `upper`, `lower`, `trim`, `title`, `default:fallback`, `add:n`, `binary:bits`, `pad:width`, `replace:a=b`.
 
 ## Geometry and trim
 
-`trim` accepts `5.5x8.5in`, `half-letter`, `6x9in`, `letter`, `a4`, `a5` or `WxHin`; it falls back to `pdf.trim` or the PDF page size. Standalone fronts render at trim-only size (`Math.ceil(inch * dpi)`). Wraps add the platform bleed, spine and wrap areas:
+`trim` accepts `5.5x8.5in`, `half-letter`, `6x9in`, `letter`, `a4`, `a5` or `WxHin`. It falls back to `pdf.trim` or the PDF page size.
 
-- `kdp.paperback`: 0.125 in bleed; default spine 0.002252 in/page for white, 0.0025 cream, 0.00235 groundwood; text safe margin 0.125 in and spine margin 0.0625 in (strict: violations fail the build).
-- `kdp.hardcover`: 0.591 in wrap, 0.4 in hinge; text stays 0.125 in inside the board edge and 0.0625 in inside the spine edge (strict: violations fail the build).
-- `d2d.paperback`: 0.125 in bleed; default spine 1/450 in/page plus 0.02; safe margin 0.25 in and spine margin 0.0625 in (warnings only, not strict).
+Standalone fronts render at trim-only size. Wraps add platform bleed, spine and wrap areas.
 
-Text boxes are collected while the wrap scene compiles. Any text that enters the spine margin or crosses a panel's safe boundary produces a warning; for strict targets such as KDP it is an error and the build stops. The message suggests reducing the font size or adding `autoSize`. The tolerance is 0.002 in. Target overrides use `safe`, `spineMargin`, `wrap`, `hinge` and `strict`.
+Built-in measurements:
 
-Wrap pages come from `--pages` or `cover.pages` in the TypeScript CLI and library. Python build and the editor can also count the built interior PDF. Paper comes from `--paper`, cover `paper`, cover `storePaperKey`, the store `print` paper (`paperEdition`, `paperPlatform`, `paperKdp`, `paperHardcover`, `paper`) or the platform default. Both engines build the wrap PDF page at the exact spec size in inches. Wraps render back, spine and front panels in one scene with content frames offset by the bleed.
+- **KDP paperback**: 0.125 in bleed. Spine is 0.002252 in per page for white, 0.0025 for cream and 0.00235 for groundwood. Text safe margin is 0.125 in. Spine margin is 0.0625 in. Strict: violations fail the build.
+- **KDP hardcover**: 0.591 in wrap and 0.4 in hinge. Text stays 0.125 in inside the board edge and 0.0625 in inside the spine edge. Strict: violations fail the build.
+- **D2D paperback**: 0.125 in bleed. Spine is 1/450 in per page plus 0.02. Safe margin is 0.25 in. Spine margin is 0.0625 in. Warnings only, not strict.
 
-## Fonts and duplicate chapter titles
+The build collects text boxes while the wrap scene compiles. It warns when text enters the spine margin or crosses a panel safe boundary.
 
-`pdf.fonts` and `epub.fonts` accept `regular`, `bold`, `italic`, `boldItalic`, `display` (font paths, resolved from the config or sidecar) and `bodyFamily` / `displayFamily` family names. The plain PDF theme embeds the configured fonts and uses those families; EPUB uses them in its CSS and embeds configured fonts when `epub.embedFonts` is `true`.
+For strict targets such as KDP, it is an error and the build stops. The message suggests reducing the font size or adding `autoSize`. Tolerance is 0.002 in. Target overrides use `safe`, `spineMargin`, `wrap`, `hinge` and `strict`.
 
-Markdown chapters can declare their title in YAML frontmatter (`title:`), as a leading Markdown `#`/`##` heading, or both. Both forms are recognized. When the leading heading matches the chapter title (ignoring markup, case and whitespace), the Python PDF and EPUB renderers strip the duplicate body heading so the chapter title is shown once; the TypeScript PDF keeps the single heading and its EPUB/reader output never adds a second one.
+Wrap pages come from `--pages` or `cover.pages` in the TypeScript CLI and library. Python build and the editor can also count the built interior PDF.
+
+Paper comes from:
+
+1. `--paper`
+2. `cover.paper` or `cover.storePaperKey`
+3. Store `print` paper fields such as `paperEdition`, `paperPlatform`, `paperKdp`, `paperHardcover` and `paper`
+4. The platform default
+
+Both engines build the wrap PDF page at the exact spec size in inches. Back, spine and front panels share one scene with content frames offset by the bleed.
+
+## Fonts and chapter titles
+
+`pdf.fonts` and `epub.fonts` accept `regular`, `bold`, `italic`, `boldItalic`, `display`, `bodyFamily` and `displayFamily`. Paths resolve from the config or sidecar. The plain PDF theme embeds and uses configured fonts. EPUB uses the families and embeds fonts when `epub.embedFonts` is `true`.
+
+Markdown chapters can declare a title in YAML frontmatter, as a leading `#` or `##` heading, or both. Both forms are recognized.
+
+When the leading heading matches the title, ignoring markup, case and whitespace, Python PDF and EPUB remove the duplicate body heading. TypeScript PDF keeps one heading. EPUB and reader output never add a second one.
 
 ## Outputs
 
-Python `bookpipe build` writes to `<config folder>/deliverables/<id>/<lang>/` when the project has no `outputDir`; the TypeScript CLI defaults `--out` to `<config folder>/deliverables`. Fronts export by default as `cover.jpg` and optimized `cover.webp`, wraps as PDF files only. PNG (and `cover.pdf`) exports are opt-in through `lossless` / `--lossless`.
+Python `bookpipe build` writes to `<config folder>/deliverables/<id>/<lang>/` when the project has no `outputDir`. The TypeScript CLI defaults `--out` to `<config folder>/deliverables`.
 
-## TypeScript
+- Fronts export as `cover.jpg` and optimized `cover.webp`.
+- Wraps export as PDF files only.
+- PNG and `cover.pdf` exports are opt-in through `lossless` or `--lossless`.
 
-Browser and library builds:
+### TypeScript output
 
-```ts
-import { browserCoverRenderer, buildCoverFiles } from "@pandaqi/pq-webprint/cover";
-import { loadPrintConfigFromFiles } from "@pandaqi/pq-webprint/config/node";
-import { createChromeCoverRenderer } from "@pandaqi/pq-webprint/cover/node";
+`buildCoverFiles` returns:
 
-const config = await loadPrintConfigFromFiles("book.printconfig");
-const result = await buildCoverFiles({
-    config,
-    cover: config.cover,
-    renderer: createChromeCoverRenderer(),
-    loadBytes,
-    loadText,
-    pages: 257,
-});
-```
+- `front`: `cover.jpg` and `cover.webp`. `lossless` adds `cover.png` and `cover.pdf`.
+- `wraps`: each platform and edition PDF, plus a PNG when `lossless` is on, with `platform`, `edition`, `details` for spine and cover size, and `files`.
+- `scenes`: the compiled SVG scenes.
+- `warnings`: skipped target pairs and safe-area warnings.
 
-`result.front` holds `cover.jpg` and `cover.webp`; `lossless` adds `cover.png` and `cover.pdf`. `result.wraps` holds each platform/edition PDF, plus a PNG when `lossless` is on, with `details` (spine, cover size, warnings). Use `compileFrontScene` / `compileWrapScene` when only the SVG scene is needed.
+Use `buildCoverFront` or `buildCoverWraps` for one half of the work. Use `compileFrontScene` or `compileWrapScene` when you only need the SVG scene. The cover entry also exports `parseTrim`, `trimOf`, `wrapDetails`, `renderTemplate`, `buildCoverContext`, `createBrowserCoverRenderer`, `browserCoverRenderer` and `svgToDataUrl`.
 
-CLI:
+### CLI output
 
 ```bash
 pq-webprint cover book.printconfig --out out --pages 257 --edition paperback,hardcover \
     --platform kdp,d2d --paper cream --lossless
 ```
 
-The CLI writes `cover.jpg`, `cover.webp` and optional `cover.png`/`cover.pdf` (with `--lossless`) to `--out`, which defaults to `deliverables` beside the config. Wraps are built for every configured `platforms` x `editions` pair that has a target (or the pairs passed with `--platform` / `--edition`): default names are `paperback-wraparound.pdf`, `paperback-wraparound-d2d.pdf` and `hardcover-wraparound.pdf`, or the target's `fileName` (for example `store-pocket-wrap.pdf`). `--web-size`, `--json`, `--pages` and defaults from the cover config are supported. The CLI does not count the interior PDF, so pass `--pages` or set `cover.pages` when wraps are requested.
+The CLI writes to `--out`, default `deliverables` beside the config. Wraps build for every configured platform and edition pair with a target. `--platform` and `--edition` narrow the pairs.
 
-Editor: the `Cover` and `Wrap` tabs show live SVG previews. `Cover` previews the front at trim size; `Wrap` uses `cover.pages` or counts the generated interior PDF and shows each configured target pair with spine details and warnings. Downloading Cover saves the front JPG; downloading Wrap saves one PDF for every configured target wrap, using the configured file names.
+Default names are `paperback-wraparound.pdf`, `paperback-wraparound-d2d.pdf` and `hardcover-wraparound.pdf`. A target `fileName` overrides the name.
+
+Also supported: `--web-size`, `--json`, `--pages` and defaults from the cover config.
+
+### Editor output
+
+- `Cover` previews the front at trim size. Download saves the front JPG.
+- `Wrap` uses `cover.pages` or counts the generated interior PDF. It shows each configured target pair with spine details and warnings.
+- Download on `Wrap` saves one PDF for every configured target, using configured file names.
 
 ## Python
 
-`bookpipe` loads sidecars the same way, exposes `cover/dpi`/`targets` overrides through `bookpipe.cover.design`, and uses the design engine whenever a cover panel defines layers or raw HTML. Build stages:
+`bookpipe` loads sidecars the same way and exposes `cover`, `dpi` and `targets` overrides through `bookpipe.cover.design`. It uses the design engine whenever a cover panel defines layers or raw HTML.
 
 ```bash
 bookpipe build book.printconfig
 bookpipe fill book.printconfig --dry-run
 ```
 
-`bookpipe build` writes fronts, PDF, EPUB, wraparounds and `publish.json`. `fill` reads `publish.json` and fills store forms per platform/edition using `keywordsByPlatform`, `categoryPaths`, prices, print options and reading age. `content.chapterMeta` rules render chapter frontmatter metadata (for example `(Clix: %key%)` from `clicky_number`). Relative chapter image links are localized so PDF and EPUB embed them.
+- `bookpipe build` writes fronts, PDF, EPUB, wraparounds and `publish.json`.
+- `bookpipe fill` reads `publish.json` and fills store forms per platform and edition. It uses `keywordsByPlatform`, `categoryPaths`, prices, print options and reading age.
+- Relative chapter image links are localized so PDF and EPUB embed them.
+- `content.chapterMeta` renders chapter frontmatter metadata. For richer chapter marks, see [Chapter decorations](/guide/decorations).
 
 ## Store keys
 
-`languages.<lang>.store` keys used by listings and form fill: `title`, `subtitle`, `description` (string, `{ "file": "..." }` or `{ "template": "...", "values": {...} }`), `descriptionBlurb` (per-book text for a template), `author`, `publisher`, `series`, `readingAge`, `keywords`, `keywordsByPlatform`, `categories`, `categoryPaths`, `prices`, `print`, `isbn`, `locale`. `publish.<platform>.editions` lists the editions to fill; `publish.kdp.allowCreateNew` controls KDP creation.
+`languages.<lang>.store` keys used by listings and form fill:
 
-See also: [Book config](/guide/config), [Editor](/guide/editor), [PDF](/guide/pdf), [EPUB](/guide/epub).
+- Identity: `title`, `subtitle`, `author`, `publisher`, `series`, `readingAge`, `isbn`, `locale`.
+- Text: `description`, `descriptionBlurb`. A description can be a string, `{ "file": "..." }` or `{ "template": "...", "values": { ... } }`.
+- Market: `keywords`, `keywordsByPlatform`, `categories`, `categoryPaths`, `prices`, `print`.
+
+`publish.<platform>.editions` lists the editions to fill. `publish.kdp.allowCreateNew` controls KDP title creation.
+
+## Next
+
+- [Book config](/guide/config)
+- [Editor](/guide/editor)
+- [API reference](/guide/api)
+- [CLI](/guide/cli)

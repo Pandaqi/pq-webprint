@@ -19,7 +19,7 @@ from ..errors import BuildError
 from ..hooks import HookContext, load_hooks
 from ..plugins import load_theme_module
 from ..sources.base import BookModel
-from . import common
+from . import common, decorations
 
 EPUB_COVER_WIDTH = 1600
 
@@ -69,7 +69,11 @@ nav h1 {{ page-break-before: avoid; break-before: avoid; text-align: left; }}
 .story-poem p:first-child {{ margin-bottom: 1.6em; }}
 .chapter-divider, .scene-divider {{ display: block; width: 22%; max-width: 170px; height: auto; margin: 1.1em auto; }}
 blockquote {{ margin: 1em 1.5em; font-style: italic; }}
-img {{ max-width: 100%; }}
+img {{ max-width: 100%; height: auto; }}
+p img {{ max-width: calc(100% - 1.5em); }}
+p:has(> img:only-child) {{ text-indent: 0; text-align: center; }}
+p:has(> img:only-child) > img {{ display: block; max-width: 100%; height: auto; margin: 0 auto; }}
+{context.get('decoration_css', '')}
 {context.get('extra_css', '')}
 """
 
@@ -229,11 +233,25 @@ def make_epub_markdown(
 
         for chapter in part.chapters:
             lines += slot("beforeChapter", part, chapter)
+            part_key = part.extra.get("uniqueID", part.id)
+            epitaph_html = decorations.render_decoration(
+                chapter.epitaph, work, f"epitaph-{part_key}-{chapter.number}"
+            )
+            signoff_html = decorations.render_decoration(
+                chapter.signoff, work, f"signoff-{part_key}-{chapter.number}"
+            )
+            epitaph_above = bool(chapter.epitaph and chapter.epitaph.get("placement") == "above")
             heading = f"## {chapter.label}" + ("" if chapter.heading else " {.hidden-heading}")
             lines.append(heading)
             lines.append("")
+            if epitaph_html and epitaph_above:
+                lines.append(epitaph_html)
+                lines.append("")
             if dividers_on and chapter.heading and chapter.layout != "centered":
                 lines.append("![](scene-divider.png){.chapter-divider}")
+                lines.append("")
+            if epitaph_html and not epitaph_above:
+                lines.append(epitaph_html)
                 lines.append("")
             body = common.strip_duplicate_heading_markdown(chapter.body, chapter.title)
             prepared = common.prepare_body(body, scene_breaks=scene_enabled)
@@ -245,6 +263,9 @@ def make_epub_markdown(
                 lines.append(":::")
             else:
                 lines.append(prepared)
+            if signoff_html:
+                lines.append("")
+                lines.append(signoff_html)
             lines.append("")
             lines += slot("afterChapter", part, chapter)
         lines += slot("afterPart", part)
@@ -338,9 +359,13 @@ def build_epub(
         value = hooks.call("epub_css", context)
         if value:
             hook_css = str(value)
-    extra_css = "\n".join(extra_css_parts + ([hook_css] if hook_css else []))
+    extra_css_parts += [hook_css] if hook_css else []
+    if model.extra.get("decoration_css"):
+        extra_css_parts.append(str(model.extra["decoration_css"]))
+    extra_css = "\n".join(extra_css_parts)
     css_context = {
         "extra_css": extra_css,
+        "decoration_css": decorations.decoration_css_epub(),
         "toc_visible": bool((config.get("toc") or {}).get("visible", True)),
         "config": config,
         "model": model,
@@ -399,7 +424,7 @@ def build_epub(
     split_level = int(config.get("splitLevel", 2))
     target.parent.mkdir(parents=True, exist_ok=True)
     common.run_command([
-        "pandoc", "epub.md",
+        "pandoc", "--from", "markdown-implicit_figures", "epub.md",
         "--output", str(target),
         "--standalone",
         "--toc", f"--toc-depth={toc_depth}",
@@ -583,6 +608,41 @@ def _insert_around_toc(nav_text: str, before: str, after: str) -> str:
     return pattern.sub(replace, nav_text, count=1)
 
 
+def _div_block_end(text: str, start: int) -> int | None:
+    depth = 0
+    for match in re.finditer(r"<div\b[^>]*>|</div>", text[start:], re.I):
+        tag = match.group(0)
+        if tag.lower().startswith("</"):
+            depth -= 1
+            if depth == 0:
+                return start + match.end()
+        elif not tag.rstrip().endswith("/>") :
+            depth += 1
+    return None
+
+
+def _move_above_epitaphs(text: str) -> str:
+    pattern = re.compile(
+        r'<div\b[^>]*\bclass="[^"]*\bchapter-epitaph-before-heading\b[^"]*"[^>]*>', re.I
+    )
+    match = pattern.search(text)
+    if not match:
+        return text
+    start = match.start()
+    end = _div_block_end(text, start)
+    if end is None:
+        return text
+    headings = list(re.finditer(r"<h2\b[^>]*>.*?</h2>", text[:start], re.S | re.I))
+    if not headings:
+        return text
+    heading = headings[-1]
+    if text[heading.end():start].strip():
+        return text
+    block = text[start:end]
+    remaining = text[:start] + text[end:]
+    return text[:heading.start()] + block + "\n" + remaining[heading.start():]
+
+
 def fix_epub_package(
     target: Path,
     series_title: str,
@@ -634,6 +694,10 @@ def fix_epub_package(
                 cleaned = _strip_section_hidden_class(text)
                 if cleaned != text:
                     text = cleaned
+                    changed = True
+                moved = _move_above_epitaphs(text)
+                if moved != text:
+                    text = moved
                     changed = True
             if info.filename.endswith("nav.xhtml") and nav_entries:
                 text = _rebuild_nav(text, nav_entries)

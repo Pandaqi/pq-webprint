@@ -48,6 +48,7 @@
     "ebook": ["#ebook-link", "a:has-text('Start Ebook')", "a:has-text('START EBOOK')", "a:has-text('Ebook')", "a:has-text('eBook')", "button:has-text('Ebook')", "a:has-text('E-book')", "button:has-text('E-book')", "a:has-text('Digital')", "button:has-text('Digital')"],
     "continue": ["button.save-and-continue", "button:has-text('SAVE & CONTINUE')", "button:has-text('Save and Continue')", "button:has-text('Continue')", "input[type=submit][value*='Continue']", "button:has-text('Next')", "button#start-ebook-button"],
     "cover_art_own": ["#front-cover-upload-1", "label:has-text('I have front cover art')"],
+    "cover_file_name": ["#upload-front-cover-fileName"],
     "audience_general": ["#target-audience-age-0", "label:has-text('does NOT contain content inappropriate')"],
     "age_range_combo": ["#age-range[role=combobox]", "#age-range"],
     "language_combo": ["#language[role=combobox]", "#language"],

@@ -6,6 +6,104 @@ const isRecord = (value: object | string | number | boolean | null | undefined):
     return value !== null && typeof value === "object" && !Array.isArray(value);
 };
 
+const unquote = (value: string): string =>
+{
+    const text = value.trim();
+    if(text.length >= 2 && text[0] === text[text.length - 1] && (text[0] === "'" || text[0] === "\""))
+    {
+        return text.slice(1, -1);
+    }
+    return text;
+};
+
+const indentOf = (line: string): number => line.length - line.trimStart().length;
+
+const isSkipped = (line: string): boolean => !line.trim() || line.trimStart().startsWith("#");
+
+const collectBlock = (lines: string[], start: number, end: number, parentIndent: number): { block: string[]; next: number } =>
+{
+    const block: string[] = [];
+    let index = start;
+    while(index < end)
+    {
+        const line = lines[index];
+        if(!line.trim()) { block.push(""); index++; continue; }
+        if(indentOf(line) <= parentIndent) { break; }
+        block.push(line);
+        index++;
+    }
+    while(block.length > 0 && !block[block.length - 1].trim()) { block.pop(); }
+    return { block, next: index };
+};
+
+const blockLines = (block: string[]): string[] =>
+{
+    const indents = block.filter((line) => line.trim()).map(indentOf);
+    const minimum = indents.length > 0 ? Math.min(...indents) : 0;
+    return block.map((line) => line.trim() ? line.slice(minimum) : "");
+};
+
+const looksLikeMapping = (block: string[]): boolean =>
+{
+    for(const line of block)
+    {
+        const stripped = line.trim();
+        if(!stripped || stripped.startsWith("#") || stripped.startsWith("<")) { continue; }
+        if(!/^[A-Za-z0-9_.-]+\s*:/.test(stripped)) { return false; }
+    }
+    return true;
+};
+
+const parseEmptyValue = (params: Record<string, string>, full: string, block: string[]): void =>
+{
+    if(block.length === 0) { return; }
+    if(looksLikeMapping(block))
+    {
+        const minimum = Math.min(...block.filter((line) => line.trim()).map(indentOf));
+        Object.assign(params, parseMapLines(block, 0, block.length, full, minimum));
+        return;
+    }
+    params[full] = block.map((line) => line.trim()).filter(Boolean).join(" ");
+};
+
+const parseMapLines = (lines: string[], start: number, end: number, prefix: string, indent: number): Record<string, string> =>
+{
+    const params: Record<string, string> = {};
+    let index = start;
+    while(index < end)
+    {
+        const raw = lines[index];
+        const stripped = raw.trim();
+        const current = indentOf(raw);
+        if(isSkipped(raw)) { index++; continue; }
+        if(current < indent) { break; }
+        if(current > indent || !stripped.includes(":")) { index++; continue; }
+        const colon = stripped.indexOf(":");
+        const key = stripped.slice(0, colon).trim();
+        const value = stripped.slice(colon + 1).trim();
+        index++;
+        if(!key) { continue; }
+        const full = prefix ? `${prefix}.${key}` : key;
+        if(value === "|" || value === ">")
+        {
+            const collected = collectBlock(lines, index, end, current);
+            index = collected.next;
+            const cleaned = blockLines(collected.block);
+            params[full] = value === "|" ? cleaned.join("\n") : cleaned.map((line) => line.trim()).filter(Boolean).join(" ");
+            continue;
+        }
+        if(value === "")
+        {
+            const collected = collectBlock(lines, index, end, current);
+            index = collected.next;
+            parseEmptyValue(params, full, collected.block);
+            continue;
+        }
+        params[full] = unquote(value);
+    }
+    return params;
+};
+
 export const splitFrontmatter = (raw: string): { params: Record<string, string>; body: string } =>
 {
     const text = raw.replace(/^\uFEFF/, "");
@@ -14,21 +112,7 @@ export const splitFrontmatter = (raw: string): { params: Record<string, string>;
     if(lines[0].trim() !== "---") { return { params: {}, body: raw }; }
     const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
     if(end < 0) { return { params: {}, body: raw }; }
-    const params: Record<string, string> = {};
-    for(let index = 1; index < end; index++)
-    {
-        const line = lines[index];
-        if(!line || /^\s/.test(line) || !line.includes(":")) { continue; }
-        const colon = line.indexOf(":");
-        const key = line.slice(0, colon).trim();
-        let value = line.slice(colon + 1).trim();
-        if(value.length >= 2 && value[0] === value[value.length - 1] && (value[0] === "'" || value[0] === '"'))
-        {
-            value = value.slice(1, -1);
-        }
-        if(key) { params[key] = value; }
-    }
-    return { params, body: lines.slice(end + 1).join("\n") };
+    return { params: parseMapLines(lines, 1, end, "", 0), body: lines.slice(end + 1).join("\n") };
 };
 
 export const escapeHtml = (value: string): string =>

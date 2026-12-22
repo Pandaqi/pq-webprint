@@ -236,18 +236,18 @@ class ListingDriftTests(unittest.TestCase):
 class DescriptionTemplateTests(unittest.TestCase):
     def test_template_fills_builtin_and_custom_values_with_escaping(self):
         value = {
-            "template": "<b>{{descriptionBlurb}}</b>\n\n<b>{{title}}</b> is <b>Volume {{seriesNumber}}</b> of <b>{{disk}}</b>.",
-            "values": {"disk": "The Handheld Disk"},
+            "template": "<b>{{descriptionBlurb}}</b>\n\n<b>{{title}}</b> is <b>Volume {{seriesNumber}}</b> of <b>{{series}}</b>.",
+            "values": {"series": "Sample Series"},
         }
         text = listing_generate.resolve_text(
             None,
             "en",
             value,
-            {"descriptionBlurb": "A & B", "title": "Clash of Cheaters", "seriesNumber": 8},
+            {"descriptionBlurb": "A & B", "title": "Sample Book", "seriesNumber": 8},
         )
         self.assertEqual(
             text,
-            "<b>A &amp; B</b>\n\n<b>Clash of Cheaters</b> is <b>Volume 8</b> of <b>The Handheld Disk</b>.",
+            "<b>A &amp; B</b>\n\n<b>Sample Book</b> is <b>Volume 8</b> of <b>Sample Series</b>.",
         )
 
     def test_markdown_format_keeps_bold_and_escapes_text(self):

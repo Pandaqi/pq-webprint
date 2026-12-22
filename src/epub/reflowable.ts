@@ -14,6 +14,9 @@ export interface ReflowableChapter
     markdown?: string;
     text?: string;
     content?: string;
+    beforeHeadingHtml?: string;
+    afterHeadingHtml?: string;
+    afterBodyHtml?: string;
 }
 
 export interface EpubImageInput
@@ -53,6 +56,16 @@ const imageBytes = (image: Uint8Array | EpubImageInput): Uint8Array =>
 
 const hasHeadingOne = (html: string): boolean => /<h1[\s>]/i.test(html);
 
+const insertAroundOwnHeading = (fragment: string, before: string, after: string): string =>
+{
+    const match = /<h1\b[^>]*>[\s\S]*?<\/h1>/i.exec(fragment);
+    if(!match) { return fragment; }
+    const start = before ? `${before}\n` : "";
+    const end = after ? `\n${after}` : "";
+    const heading = `${start}${match[0]}${end}`;
+    return `${fragment.slice(0, match.index)}${heading}${fragment.slice(match.index + match[0].length)}`;
+};
+
 const extractHeadings = (html: string, fallback: string): NavEntry[] =>
 {
     const headings: NavEntry[] = [];
@@ -74,9 +87,16 @@ const buildChapterFile = (
 ): { file: ZipEntry; title: string; href: string; headings: NavEntry[] } =>
 {
     const title = chapter.title ?? `Chapter ${index + 1}`;
-    const fragment = toXhtmlFragment(chapterBodyHtml(chapter));
-    const heading = hasHeadingOne(fragment) ? "" : `<h1>${escapeXml(title)}</h1>\n`;
-    const body = `<section epub:type="chapter">\n${heading}${fragment}\n</section>`;
+    const rawFragment = toXhtmlFragment(chapterBodyHtml(chapter));
+    const beforeHtml = chapter.beforeHeadingHtml ? toXhtmlFragment(chapter.beforeHeadingHtml) : "";
+    const afterHtml = chapter.afterHeadingHtml ? toXhtmlFragment(chapter.afterHeadingHtml) : "";
+    const ownHeading = hasHeadingOne(rawFragment);
+    const fragment = ownHeading ? insertAroundOwnHeading(rawFragment, beforeHtml, afterHtml) : rawFragment;
+    const heading = ownHeading ? "" : `<h1>${escapeXml(title)}</h1>\n`;
+    const before = !ownHeading && beforeHtml ? `${beforeHtml}\n` : "";
+    const afterHeading = !ownHeading && afterHtml ? `${afterHtml}\n` : "";
+    const afterBody = chapter.afterBodyHtml ? `\n${toXhtmlFragment(chapter.afterBodyHtml)}` : "";
+    const body = `<section epub:type="chapter">\n${before}${heading}${afterHeading}${fragment}${afterBody}\n</section>`;
     const href = `chapter-${index + 1}.xhtml`;
     const file: ZipEntry = {
         name: `EPUB/${href}`,

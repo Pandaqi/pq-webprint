@@ -15,10 +15,11 @@ from pathlib import Path
 from ..config.defaults import deep_merge
 from ..config.normalize import CONTENT_KEYS, slugify
 from ..errors import ConfigError
+from . import decorations
 from .base import BookModel, Chapter, Part
 
 def split_frontmatter(text: str) -> tuple[dict[str, str], str]:
-    """Read a simple key/value YAML frontmatter block from a chapter file."""
+    """Read a key/value YAML frontmatter block from a chapter file."""
     text = text.lstrip("\ufeff")
     if not text.startswith("---"):
         return {}, text
@@ -27,17 +28,7 @@ def split_frontmatter(text: str) -> tuple[dict[str, str], str]:
         return {}, text
     for index in range(1, len(lines)):
         if lines[index].strip() == "---":
-            params: dict[str, str] = {}
-            for line in lines[1:index]:
-                if not line or line[0].isspace() or ":" not in line:
-                    continue
-                key, value = line.split(":", 1)
-                key, value = key.strip(), value.strip()
-                if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-                    value = value[1:-1]
-                if key:
-                    params[key] = value
-            return params, "\n".join(lines[index + 1:])
+            return decorations.parse_frontmatter_lines(lines[1:index]), "\n".join(lines[index + 1:])
     return {}, text
 
 
@@ -294,7 +285,8 @@ class ContentAdapter:
         }
         return {
             "title": title, "body": body.strip(), "id": entry.get("id"), "part": entry.get("part"),
-            "params": params, "format": fmt, **options,
+            "params": params, "format": fmt, "entry_config": copy.deepcopy(entry),
+            "dir": path.parent if path is not None else None, **options,
         }, sources
 
     def _locale_meta(self, loaded, lang: str) -> dict:
@@ -331,6 +323,8 @@ class ContentAdapter:
             groups[-1][1].append(entry)
 
         parts: list[Part] = []
+        chapter_infos: list[dict] = []
+        overall_index = 0
         for group_index, (part_title, entries) in enumerate(groups, start=1):
             part_id = slugify(part_title) if part_title else f"part-{group_index}"
             part = Part(id=part_id, title=part_title)
@@ -338,22 +332,47 @@ class ContentAdapter:
                 part.extra["unnamed_part"] = True
             display_number = 0
             for number, entry in enumerate(entries, start=1):
+                overall_index += 1
                 numbered = bool(entry.get("numbered", True))
                 if numbered:
                     display_number += 1
-                part.chapters.append(
-                    Chapter(
-                        number=number,
-                        title=entry["title"],
-                        body=entry["body"],
-                        params=entry.get("params") or {},
-                        numbered=numbered,
-                        display_number=display_number if numbered else None,
-                        heading=bool(entry.get("heading", True)),
-                        layout=str(entry.get("layout") or "default"),
-                    )
+                raw_entry = entry.get("entry_config") or {}
+                chapter_id = str(raw_entry.get("id") or "").strip() or slugify(entry["title"])
+                chapter = Chapter(
+                    number=number,
+                    title=entry["title"],
+                    body=entry["body"],
+                    params=entry.get("params") or {},
+                    numbered=numbered,
+                    display_number=display_number if numbered else None,
+                    heading=bool(entry.get("heading", True)),
+                    layout=str(entry.get("layout") or "default"),
+                    id=chapter_id,
                 )
+                part.chapters.append(chapter)
+                chapter_infos.append({
+                    "chapter": chapter,
+                    "title": entry["title"],
+                    "id": chapter_id,
+                    "params": entry.get("params") or {},
+                    "number": number,
+                    "display_number": display_number if numbered else None,
+                    "index": overall_index,
+                    "entry": raw_entry,
+                    "dir": entry.get("dir"),
+                })
             parts.append(part)
+
+        resolved_decorations = decorations.resolve_chapter_decorations(content, chapter_infos, loaded)
+        for info, resolved_item in zip(chapter_infos, resolved_decorations):
+            chapter = info["chapter"]
+            chapter.epitaph = resolved_item.get("epitaph")
+            chapter.signoff = resolved_item.get("signoff")
+            for kind in ("epitaph", "signoff"):
+                item = resolved_item.get(kind)
+                if item and isinstance(item.get("image"), Path):
+                    source_paths.append(item["image"])
+        decoration_css = decorations.decoration_stylesheet(content)
 
         title = (
             locale_meta.get("title")
@@ -383,7 +402,7 @@ class ContentAdapter:
             series_number=series_number,
             number=int(series_number or 0),
             parts=parts,
-            extra={"canonical_key": loaded.data["id"]},
+            extra={"canonical_key": loaded.data["id"], "decoration_css": decoration_css},
             source_paths=sorted({path for path in source_paths if path.is_file()}),
         )
 

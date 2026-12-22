@@ -205,6 +205,12 @@ const normalizeContent = (rawContent: Record<string, object>): Record<string, ob
     }
     const meta = readField(rawContent, "chapterMeta");
     if(Array.isArray(meta)) { Reflect.set(content, "chapterMeta", cloneValue(meta)); }
+    for(const key of ["epitaph", "signoff"])
+    {
+        const value = readField(rawContent, key);
+        if(typeof value === "object") { Reflect.set(content, key, cloneValue(value)); }
+        if(typeof value === "string" || typeof value === "number" || typeof value === "boolean") { Reflect.set(content, key, value); }
+    }
     return content;
 };
 

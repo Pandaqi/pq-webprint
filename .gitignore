@@ -6,3 +6,6 @@ docs/.vitepress/dist
 docs/.vitepress/cache
 
 __pycache__/
+
+*.egg-info/
+.publish-profile/

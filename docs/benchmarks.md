@@ -43,4 +43,4 @@
 | pq-webprint CanvasPdfBuilder | 8 | 746.0 | 171.7 | 192.6, 171.7, 193.9, 171.4, 170.9 |
 
 - pq-webprint was 1.48x faster than jsPDF on this fixture.
-- Both outputs start with a valid PDF header; output size depends on image content and encoder quality mapping.
+- Both outputs start with a valid PDF header. Output size depends on image content and encoder quality mapping.

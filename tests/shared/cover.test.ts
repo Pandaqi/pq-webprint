@@ -119,14 +119,60 @@ describe("content frontmatter and chapter meta", () => {
     test("strips YAML frontmatter and renders chapter metadata rules", async () => {
         const config = baseConfig({
             content: {
-                chapters: [{ markdown: "---\ntitle: First\nclicky_number: \"7\"\n---\n# First\n\nBody." }],
-                chapterMeta: [{ param: "clicky_number", template: "(Clix: %key%)" }],
+                chapters: [{ markdown: "---\ntitle: First\ntag_number: \"7\"\n---\n# First\n\nBody." }],
+                chapterMeta: [{ param: "tag_number", template: "(Tag: %key%)" }],
             },
         });
         const book = await resolveBook({ config });
         expect(book.chapters[0]?.title).toBe("First");
-        expect(book.chapters[0]?.params?.clicky_number).toBe("7");
-        expect(book.chapters[0]?.html).toContain("<p class=\"chapter-metadata\">(Clix: 7)</p>");
-        expect(book.chapters[0]?.html).not.toContain("clicky_number:");
+        expect(book.chapters[0]?.params?.tag_number).toBe("7");
+        expect(book.chapters[0]?.html).toContain("<p class=\"chapter-metadata\">(Tag: 7)</p>");
+        expect(book.chapters[0]?.html).not.toContain("tag_number:");
+    });
+
+    test("resolves epitaphs and signoffs from config and frontmatter", async () => {
+        const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        const config = baseConfig({
+            content: {
+                chapters: [
+                    { markdown: "---\ntitle: First\nbadge: \"7\"\nepitaph-alt: Seven\n---\n# First\n\nBody." },
+                    { markdown: "---\ntitle: Second\nsignoff: |\n  <b>Signed</b>\n---\n# Second\n\nBody." },
+                    { markdown: "---\ntitle: Third\n---\n# Third\n\nBody." },
+                ],
+                epitaph: {
+                    mode: "all", param: "badge", image: "icon.png", text: "{{value}}",
+                    placement: "above", layout: "inline", class: "badge-count",
+                    style: { imageWidth: "1.2em", textFontFamily: "Georgia, serif" },
+                },
+            },
+        });
+        const book = await resolveBook({ config, files: { "icon.png": png } });
+        expect(book.chapters[0]?.epitaph?.text).toBe("7");
+        expect(book.chapters[0]?.epitaph?.placement).toBe("above");
+        expect(book.chapters[0]?.epitaph?.markup).toContain("chapter-epitaph-before-heading");
+        expect(book.chapters[0]?.epitaph?.markup).toContain("data:image/png;base64,");
+        expect(book.chapters[0]?.epitaph?.markup).toContain("badge-count");
+        expect(book.chapters[0]?.epitaph?.imageAlt).toBe("Seven");
+        expect(book.chapters[1]?.epitaph).toBeUndefined();
+        expect(book.chapters[1]?.signoff?.html).toContain("<b>Signed</b>");
+        expect(book.chapters[1]?.signoff?.placement).toBe("below");
+        expect(book.chapters[2]?.signoff).toBeUndefined();
+    });
+
+    test("supports nested frontmatter styles, values and counters", async () => {
+        const config = baseConfig({
+            content: {
+                chapters: [
+                    { markdown: "---\ntitle: One\n---\n# One\n\nBody." },
+                    { markdown: "---\ntitle: Two\nepitaph:\n  image: badge.png\n  style:\n    marginTop: 3mm\n---\n# Two\n\nBody." },
+                ],
+                signoff: { mode: "all", counter: { start: 10, step: 5 }, text: "#{{count}}" },
+            },
+        });
+        const book = await resolveBook({ config, files: { "badge.png": new Uint8Array([0x89, 0x50, 0x4e, 0x47]) } });
+        expect(book.chapters[0]?.signoff?.text).toBe("#10");
+        expect(book.chapters[1]?.signoff?.text).toBe("#15");
+        expect(book.chapters[1]?.epitaph?.style.marginTop).toBe("3mm");
+        expect(book.chapters[1]?.epitaph?.markup).toContain("margin-top: 3mm");
     });
 });

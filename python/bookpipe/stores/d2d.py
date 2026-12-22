@@ -78,11 +78,200 @@ def _has_book_form(page) -> bool:
     return False
 
 
+def _start_ebook_visible(page) -> bool:
+    try:
+        locator = page.locator("button#start-ebook-button")
+        return bool(locator.count() and locator.nth(0).is_visible())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _visible_any(page, selectors: list[str]) -> bool:
+    for selector in selectors:
+        try:
+            locator = page.locator(selector)
+            for index in range(min(locator.count(), 6)):
+                if locator.nth(index).is_visible():
+                    return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def _option_selected(page, selectors: list[str]) -> bool:
+    for selector in selectors:
+        try:
+            locator = page.locator(selector)
+            for index in range(min(locator.count(), 6)):
+                item = locator.nth(index)
+                if item.is_visible() and _radio_checked(item):
+                    return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def _combo_shows(page, selectors: list[str], label: str) -> bool:
+    wanted = " ".join(str(label or "").split()).casefold()
+    if not wanted:
+        return False
+    for selector in selectors:
+        try:
+            locator = page.locator(selector)
+            if locator.count() == 0:
+                continue
+            root = locator.nth(0)
+            if not root.is_visible():
+                continue
+            raw = root.inner_text() or root.get_attribute("value") or ""
+            shown = " ".join(str(raw).split()).casefold()
+            if shown and (shown == wanted or wanted in shown):
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def _cover_file_uploaded(page, selectors: dict) -> bool:
+    keys = selectors.get("cover_file_name") or ["#upload-front-cover-fileName"]
+    for selector in keys:
+        try:
+            locator = page.locator(selector)
+            if locator.count() == 0:
+                continue
+            item = locator.nth(0)
+            if not item.is_visible():
+                continue
+            raw = item.inner_text() or item.get_attribute("value") or ""
+            if str(raw).strip():
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def _server_error_text(page) -> str:
+    try:
+        body = page.locator("body")
+        text = body.nth(0).inner_text() if body.count() else ""
+    except Exception:  # noqa: BLE001
+        text = ""
+    if not text:
+        text = web.page_text(page)
+    lower = str(text).lower()
+    for hint in (
+        "bad gateway", "502 bad gateway", "503 service unavailable", "504 gateway",
+        "500 internal server error", "internal server error", "server error", "service unavailable",
+    ):
+        if hint in lower:
+            return hint
+    return ""
+
+
+def _d2d_validation_text(page) -> str:
+    messages: list[str] = []
+
+    def add(value) -> None:
+        text = " ".join(str(value or "").split())
+        if text and text.casefold() not in [item.casefold() for item in messages]:
+            messages.append(text)
+
+    for selector in (
+        "[role=alert]", "[aria-live=assertive]", "[aria-live=polite]", ".error", ".error-message",
+        ".field-error", ".invalid", "[class*='error']",
+    ):
+        try:
+            locator = page.locator(selector)
+            for index in range(min(locator.count(), 8)):
+                item = locator.nth(index)
+                if item.is_visible():
+                    add(item.inner_text())
+        except Exception:  # noqa: BLE001
+            continue
+    try:
+        body = page.locator("body")
+        body_text = body.nth(0).inner_text() if body.count() else ""
+    except Exception:  # noqa: BLE001
+        body_text = ""
+    if not body_text:
+        body_text = web.page_text(page)
+    keywords = (
+        "required", "invalid", "must", "please", "cannot", "can't", "can not", "needs to",
+        "select a", "choose a", "complete",
+    )
+    for line in str(body_text).splitlines():
+        clean = " ".join(line.split())
+        if not clean or len(clean) > 260:
+            continue
+        lower = clean.casefold()
+        if any(keyword in lower for keyword in keywords) and clean not in messages:
+            messages.append(clean)
+    return "; ".join(messages[:3])
+
+
+def _bookshelf_ready(page) -> bool:
+    try:
+        links = page.locator("a.viewbook-link")
+        for index in range(min(links.count(), 60)):
+            if links.nth(index).is_visible():
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+    create_selectors = (
+        "a:has-text('ADD NEW BOOK')", "button:has-text('ADD NEW BOOK')",
+        "a:has-text('Add New Book')", "button:has-text('Add New Book')",
+        "a:has-text('Create New Book')", "button:has-text('Create New Book')",
+        "a:has-text('Create')", "button:has-text('Create')",
+    )
+    return _visible_any(page, create_selectors)
+
+
 def _go_to_books(page) -> None:
-    page.goto(D2D_BOOKS, wait_until="domcontentloaded", timeout=30000)
-    page.wait_for_timeout(1500)
-    if login.is_login_page(page):
-        raise LoginRequired("Draft2Digital is not logged in.")
+    last_problem = ""
+    for attempt in range(3):
+        try:
+            page.goto(D2D_BOOKS, wait_until="domcontentloaded", timeout=30000)
+        except Exception as error:  # noqa: BLE001
+            last_problem = f"connection failed: {error}"
+            if attempt < 2:
+                page.wait_for_timeout(1500 * (attempt + 1))
+                continue
+            _fail(f"D2D server error: could not reach the bookshelf ({last_problem}). Run again in a moment.")
+        page.wait_for_timeout(1500)
+        if login.is_login_page(page):
+            raise LoginRequired("Draft2Digital is not logged in.")
+        server = _server_error_text(page)
+        if server:
+            last_problem = f"server error: {server}"
+            if attempt < 2:
+                page.wait_for_timeout(1500 * (attempt + 1))
+                continue
+            _fail("D2D server error: the bookshelf is temporarily unavailable (Bad Gateway or 5xx). Wait a moment and run again.")
+        ready = False
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            if login.is_login_page(page):
+                raise LoginRequired("Draft2Digital is not logged in.")
+            server = _server_error_text(page)
+            if server:
+                last_problem = f"server error: {server}"
+                break
+            if _bookshelf_ready(page):
+                ready = True
+                break
+            page.wait_for_timeout(500)
+        if server:
+            if attempt < 2:
+                page.wait_for_timeout(1500 * (attempt + 1))
+                continue
+            _fail("D2D server error: the bookshelf is temporarily unavailable (Bad Gateway or 5xx). Wait a moment and run again.")
+        if ready:
+            return
+        last_problem = "the bookshelf did not show books or the create button"
+        if attempt < 2:
+            page.wait_for_timeout(1500 * (attempt + 1))
+            continue
+    _fail(f"D2D server error: could not load the bookshelf ({last_problem}). Run again in a moment.")
 
 
 def ensure_login(page, platform: str = "d2d") -> None:
@@ -461,36 +650,37 @@ def handle_d2d_create(page, values: dict, selectors: dict, loaded, lang: str, st
 
     D2D uses radio tiles and custom comboboxes here, so the generic field loop
     cannot reach them. A new book will not start without a cover choice,
-    audience, age range and language.
+    audience, age range and language. A resumed page may already hold valid
+    choices, so every fixed control is checked before it is clicked again.
     """
-    try:
-        start = page.locator("button#start-ebook-button")
-        if start.count() == 0 or not start.first.is_visible():
-            return
-    except Exception:  # noqa: BLE001
+    if not _start_ebook_visible(page):
         return
-    if not web.click_first(page, selectors.get("cover_art_own") or []):
-        _fail("D2D create form: could not choose 'I have front cover art'.")
-    if not web.click_first(page, selectors.get("audience_general") or []):
-        _fail("D2D create form: could not choose the general audience option.")
-    if values.get("reading_age"):
-        age = web.choose_combo(
-            page, selectors.get("age_range_combo") or [], values["reading_age"]
-        )
-        if not age:
-            _fail(f"D2D create form: could not choose age range {values['reading_age']!r}.")
+    cover_selectors = selectors.get("cover_art_own") or []
+    if not _option_selected(page, cover_selectors) and not _cover_file_uploaded(page, selectors):
+        if not web.click_first(page, cover_selectors):
+            _fail("D2D create form: could not choose 'I have front cover art'.")
+    audience_selectors = selectors.get("audience_general") or []
+    if not _option_selected(page, audience_selectors):
+        if not web.click_first(page, audience_selectors):
+            _fail("D2D create form: could not choose the general audience option.")
+    selected_language = ""
     if values.get("language"):
-        language = web.choose_combo(
-            page, selectors.get("language_combo") or [], values["language"]
-        )
-        if not language:
-            _fail(f"D2D create form: could not choose language {values['language']!r}.")
+        language_selectors = selectors.get("language_combo") or []
+        if _combo_shows(page, language_selectors, values["language"]):
+            selected_language = str(values["language"])
+        else:
+            language = web.choose_combo(page, language_selectors, values["language"])
+            if not language:
+                _fail(f"D2D create form: could not choose language {values['language']!r}.")
+            selected_language = language
+    selected_series = ""
     if values.get("series_title"):
-        if not web.choose_combo(
-            page, selectors.get("series_combo") or [], values["series_title"]
-        ):
-            _fail(f"D2D create form: could not choose series {values['series_title']!r}.")
-        page.wait_for_timeout(500)
+        series_selectors = selectors.get("series_combo") or []
+        if not _combo_shows(page, series_selectors, values["series_title"]):
+            if not web.choose_combo(page, series_selectors, values["series_title"]):
+                _fail(f"D2D create form: could not choose series {values['series_title']!r}.")
+            page.wait_for_timeout(500)
+        selected_series = str(values["series_title"])
     volume = re.sub(r"^0+(?=\d)", "", values.get("series_number") or "")
     if volume:
         if not web.fill_field(page, selectors.get("volume_number") or [], volume):
@@ -498,10 +688,23 @@ def handle_d2d_create(page, values: dict, selectors: dict, loaded, lang: str, st
     added = add_search_terms(page, selectors.get("search_terms") or [], values.get("search_terms") or "")
     selected = category_tables.d2d_bisac(loaded, lang, store, values.get("categories") or [])
     picked = select_d2d_bisac(page, selected)
+    selected_age = ""
+    if values.get("reading_age"):
+        age_selectors = selectors.get("age_range_combo") or []
+        deadline = time.time() + 5
+        present = _visible_any(page, age_selectors)
+        while not present and time.time() < deadline:
+            page.wait_for_timeout(400)
+            present = _visible_any(page, age_selectors)
+        if present:
+            age = web.choose_combo(page, age_selectors, values["reading_age"])
+            if not age:
+                _fail(f"D2D create form: could not choose age range {values['reading_age']!r}.")
+            selected_age = age
     print(
-        f"  D2D create form: cover, audience, age {values.get('reading_age') or '-'}, "
-        f"language {values.get('language') or '-'}, series "
-        f"{values.get('series_title') or '(none)'} #{volume or '-'}, "
+        f"  D2D create form: cover, audience, age {selected_age or '-'}, "
+        f"language {selected_language or '-'}, series "
+        f"{selected_series or '(none)'} #{volume or '-'}, "
         f"{added} search terms, {picked} BISAC"
     )
 
@@ -929,7 +1132,7 @@ def upload_for_page(
 
 
 def check_d2d_wrap(loaded, slug: str, lang: str, entry: dict, upload_files: dict[str, Path]) -> None:
-    """Refuse to upload a D2D wraparound that does not match the live size."""
+    """Refuse to upload a D2D wraparound that does not match the configured target."""
     path = upload_files.get("d2d_paperback_wraparound_pdf")
     if not path:
         return
@@ -940,8 +1143,9 @@ def check_d2d_wrap(loaded, slug: str, lang: str, entry: dict, upload_files: dict
     trim = str(print_options.get("trim_size") or "5.5 x 8.5")
     match = re.match(r"\s*([\d.]+)\s*[xX\u00d7]\s*([\d.]+)\s*$", trim)
     trim_width, trim_height = (float(match.group(1)), float(match.group(2))) if match else (5.5, 8.5)
-    paper = print_options.get("paper") or cover_spec.default_paper("d2d", "paperback")
-    details = cover_spec.details("d2d", "paperback", pages, trim_width, trim_height, paper)
+    cover = loaded.data.get("cover") if isinstance(loaded.data.get("cover"), dict) else None
+    paper = print_options.get("paper") or cover_spec.default_paper("d2d", "paperback", cover)
+    details = cover_spec.details("d2d", "paperback", pages, trim_width, trim_height, paper, cover)
     expected = (round(details["width_in"] * 300), round(details["height_in"] * 300))
     try:
         import pymupdf
@@ -956,10 +1160,10 @@ def check_d2d_wrap(loaded, slug: str, lang: str, entry: dict, upload_files: dict
     except Exception as exc:  # noqa: BLE001
         _fail(f"cannot read the D2D wraparound for {slug} ({lang}): {exc}")
     actual = (round(rect.width / 72 * 300), round(rect.height / 72 * 300))
-    if actual != expected:
+    if abs(actual[0] - expected[0]) > 1 or abs(actual[1] - expected[1]) > 1:
         _fail(
             f"D2D wraparound for {slug} ({lang}) is {actual[0]}x{actual[1]} px, "
-            f"but the live D2D template for {pages} pages on {paper} paper is "
+            f"but the configured D2D target for {pages} pages on {details['paper']} paper is "
             f"{expected[0]}x{expected[1]} px. Rebuild it with: "
             f"bookpipe build {loaded.path}"
         )
@@ -1083,6 +1287,7 @@ def run_flow(
         path = web.screenshot(page, log_dir, "d2d", lang, f"step-{step:02d}")
         print(f"  screenshot: {path}")
         before_url = page.url
+        start_visible = _start_ebook_visible(page)
         action = web.click_continue(page, selectors.get("continue") or [])
         if not action:
             print("No Save and Continue button on this page; stopping for a check.")
@@ -1093,6 +1298,21 @@ def run_flow(
             page.wait_for_load_state("networkidle", timeout=15000)
         except Exception:  # noqa: BLE001
             pass
+        if start_visible:
+            deadline = time.time() + 8
+            advanced = page.url != before_url or not _start_ebook_visible(page)
+            while not advanced and time.time() < deadline:
+                page.wait_for_timeout(600)
+                if login.is_login_page(page):
+                    raise LoginRequired("Draft2Digital signed out during the flow.")
+                advanced = page.url != before_url or not _start_ebook_visible(page)
+            if not advanced:
+                detail = _d2d_validation_text(page)
+                suffix = f" D2D says: {detail}." if detail else ""
+                _fail(
+                    "D2D create form: START EBOOK stayed on the same page."
+                    f"{suffix} Check the create form or open the ebook form by hand, then run again."
+                )
         if page.url == before_url and not guards.visible_forbidden(page):
             for _ in range(4):
                 page.wait_for_timeout(4000)

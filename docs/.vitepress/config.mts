@@ -9,25 +9,36 @@ export default defineConfig({
         nav: [
             { text: "Guide", link: "/guide/pagination" },
             { text: "Book config", link: "/guide/config" },
-            { text: "Covers", link: "/guide/covers" },
-            { text: "Editor", link: "/guide/editor" },
-            { text: "Reader", link: "/guide/reader" },
-            { text: "EPUB", link: "/guide/epub" },
-            { text: "PDF", link: "/guide/pdf" },
+            { text: "Reference", link: "/guide/api" },
             { text: "Architecture", link: "/architecture" },
             { text: "Benchmarks", link: "/benchmarks" },
         ],
         sidebar: [
             {
-                text: "Guide",
+                text: "Start",
                 items: [
+                    { text: "Overview", link: "/" },
                     { text: "Pagination", link: "/guide/pagination" },
                     { text: "PDF writing", link: "/guide/pdf" },
                     { text: "Reader", link: "/guide/reader" },
                     { text: "EPUB", link: "/guide/epub" },
+                    { text: "SVG and documents", link: "/guide/svg" },
+                ],
+            },
+            {
+                text: "Books",
+                items: [
                     { text: "Book config", link: "/guide/config" },
-                    { text: "Covers", link: "/guide/covers" },
+                    { text: "Chapter decorations", link: "/guide/decorations" },
+                    { text: "Covers and wraparounds", link: "/guide/covers" },
                     { text: "Editor", link: "/guide/editor" },
+                    { text: "CLI", link: "/guide/cli" },
+                ],
+            },
+            {
+                text: "Reference",
+                items: [
+                    { text: "API reference", link: "/guide/api" },
                     { text: "Architecture", link: "/architecture" },
                     { text: "Benchmarks", link: "/benchmarks" },
                 ],

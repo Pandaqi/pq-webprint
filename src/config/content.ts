@@ -1,5 +1,6 @@
 import { sanitizeHtml, toSafeHtml } from "../markup";
 import { applyChapterMeta, chapterFormat, splitFrontmatter } from "./core/content-meta";
+import { applyDecorations } from "./core/decorations";
 import { applyInjections } from "./core/injections";
 import {
     applyLocale, interpolateTemplate, resolveBookMetadata, resolveStrings, styleTokens,
@@ -287,7 +288,7 @@ const readChapter = async (
     const layout = layoutRaw === "centered" || layoutRaw === "center" ? "centered" : "default";
     return {
         id, title, html, index, part, source: chapter.file ?? `inline-${index + 1}`, params: front.params,
-        numbered, heading, layout,
+        numbered, heading, layout, sourceConfig: chapter,
     };
 };
 
@@ -464,6 +465,7 @@ export const resolveBook = async (options: ResolveBookOptions): Promise<Resolved
     const back = await readChapterList(content.backMatter, "back", front.length + main.length, usedIds, options);
     const chapterState = { chapters: [...front, ...main, ...back] };
     applyChapterMeta(chapterState.chapters, content.chapterMeta);
+    await applyDecorations(chapterState.chapters, content, (html, source) => inlineImages(html, source, options));
     const context: BookHookContext = { config, metadata, strings, locale };
     await hooks.beforeBuild?.({ ...context, chapters: chapterState.chapters });
     for(const chapter of chapterState.chapters)

@@ -1,8 +1,8 @@
 export const SOURCE_DIRS = ["src", "scripts", "tests"];
 export const DOC_DIRS = ["docs"];
-export const ROOT_MARKDOWN = ["README.md", "DOCS.md", "ROADMAP.md", "AGENTS.md"];
+export const ROOT_MARKDOWN = ["README.md", "ROADMAP.md", "AGENTS.md"];
 export const ROOT_ALLOWED = new Set([
-    "README.md", "DOCS.md", "ROADMAP.md", "LICENSE.md", "AGENTS.md",
+    "README.md", "ROADMAP.md", "LICENSE.md", "AGENTS.md",
     "package.json", "tsconfig.json", "tsconfig.build.json", "bun.lock",
     ".gitignore", ".gitattributes", ".github", ".git", "node_modules", "dist",
     "python", "examples", "fixtures",

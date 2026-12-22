@@ -1,10 +1,66 @@
 # Pagination
 
+Turn HTML into fixed-size print pages with real page CSS. Pagination runs in the browser, measures your existing DOM and keeps native print quality.
+
 ```ts
-import { paginate, printPaged, collectStyles } from "@pandaqi/pq-webprint/paginate";
+import { paginate, printPaged } from "@pandaqi/pq-webprint/paginate"
 ```
 
-`paginate(options)` turns HTML into fixed-size `.webprint-page` elements synchronously. `printPaged(options)` paginates, calls `window.print()`, and removes the output after `afterprint`.
+- `paginate(options)` turns HTML into fixed-size `.webprint-page` elements. It returns the paged output and leaves it in the page.
+- `printPaged(options)` paginates, waits for assets, opens `window.print()` and cleans up after printing.
+
+## Quick start
+
+### Print an element on the page
+
+```ts
+import { printPaged } from "@pandaqi/pq-webprint/paginate"
+
+await printPaged({
+    content: document.getElementById("rulebook"),
+    isolate: "both",
+})
+```
+
+Your page CSS controls the paper size, margins, page numbers and breaks.
+
+```css
+@page {
+    size: A5
+}
+
+@page {
+    margin: 18mm 16mm
+}
+
+@page {
+    @bottom-center {
+        content: counter(page)
+    }
+}
+
+h1 {
+    break-before: page
+}
+```
+
+### Get the paged output without printing
+
+```ts
+import { paginate } from "@pandaqi/pq-webprint/paginate"
+
+const job = await paginate({
+    content: document.getElementById("rulebook"),
+    css: "@page { size: 600px 800px } @page { margin: 24px }",
+})
+
+console.log(job.pageCount, job.width, job.height)
+// job.root holds the paged output
+
+job.destroy()
+```
+
+`paginate` returns `{ root, pages, pageCount, width, height, stylesheet, destroy() }`. Width and height include bleed when a page uses bleed.
 
 ## Options
 
@@ -16,13 +72,16 @@ import { paginate, printPaged, collectStyles } from "@pandaqi/pq-webprint/pagina
 | `className` | `string` | | Extra class on `.webprint-output`. |
 | `isolate` | `"none" \| "print" \| "screen" \| "both"` | `"print"` | Hides other content while keeping the output and its mount ancestors visible. |
 | `waitForAssets` | `boolean` | `true` | Wait for fonts and images before measuring. |
-| `imageTimeout` / `fontTimeout` | `number` | `10000` / `2000` | Wait caps in milliseconds. |
-| `autoPrint` | `boolean` (`printPaged`) | `true` | `false` only paginates. |
-| `cleanupAfterPrint` | `boolean` (`printPaged`) | `true` | Destroy the output on `afterprint`. |
-| `onReady` | `(job) => void` (`printPaged`) | | Runs after pagination, before printing. |
-| `onAfterPrint` | `() => void` (`printPaged`) | | Runs after cleanup. |
+| `imageTimeout`, `fontTimeout` | `number` | `10000`, `2000` | Wait caps in milliseconds. |
 
-`paginate()` returns `{ root, pages, pageCount, width, height, destroy() }`. Width and height include bleed when a page uses bleed.
+`printPaged` also accepts:
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `autoPrint` | `boolean` | `true` | Set to `false` to paginate only. |
+| `cleanupAfterPrint` | `boolean` | `true` | Destroy the output on `afterprint`. |
+| `onReady` | `(job) => void` | | Runs after pagination and before printing. |
+| `onAfterPrint` | `() => void` | | Runs after cleanup. |
 
 ## Output structure
 
@@ -37,32 +96,66 @@ import { paginate, printPaged, collectStyles } from "@pandaqi/pq-webprint/pagina
           .webprint-footnote-area
 ```
 
-- Source content is measured in a hidden `.webprint-source-stage` (removed after pagination).
-- Live source elements are moved during the job and put back by `destroy()`.
-- Injected styles use `data-webprint-style="engine|css|geometry"` and are removed by `destroy()`.
+- Source content is measured in a hidden `.webprint-source-stage`. That stage is removed after pagination.
+- Live source elements move during the job and return to their place when you call `destroy()`.
+- Injected styles carry `data-webprint-style="engine|css|geometry"` and are removed by `destroy()`.
 - Mixed inline runs get a `.webprint-anon` wrapper block that can split.
+- Split halves get `.webprint-split-to` and `.webprint-split-from` classes.
 
 ## Supported CSS
 
-- **Pages:** `@page`, named pages, `:first`, `:left`, `:right`, `:blank`, `:nth()` (numbers, `odd`/`even`, `An+B`, negative formulas); `size` for A3–A6, B4/B5, JIS-B4/B5, letter, legal, ledger, explicit lengths, portrait/landscape; `margin` shorthand and longhands; all 16 margin boxes.
-- **Print marks:** `bleed` adds outer page size and offsets the page box; `marks: crop cross` renders corner crop marks and edge cross marks. Printed sheet size includes bleed.
-- **Margin content:** strings, `counter(page)`/`counter(pages)` (decimal, roman, alpha), `string(name [, first|start|last|first-except])`, `target-counter("#id", page)`, `leader(". ")`, quotes, `none`/`normal`. Other declarations become inline styles.
-- **Running strings:** `string-set` with strings, `attr()`, `content()`, comma-separated assignments.
-- **Breaks:** `break-before`/`break-after` (`page`/`always`, `left`, `right` with blank parity pages), `break-inside: avoid`; legacy `page-break-*` fallback; table rows stay whole.
-- **Keep with next:** a heading with `break-after: avoid` moves with about 2.5 lines of following content.
-- **Splitting:** leaf blocks split at the last fitting line at a word boundary; split halves get `.webprint-split-to`/`.webprint-split-from`; ordered lists keep numbering; tables repeat `thead` and `colgroup`.
-- **Footnotes:** `float: footnote` removes notes from flow, adds numbered `.webprint-footnote-call` markers and renders `.webprint-footnote` entries in `.webprint-footnote-area`; `@page { @footnote { ... } }` styles the area.
-- **Footnote fit:** the footnote area reserves space in the page flow. A note that does not fit splits at a word boundary; the rest continues on a new continuation page as `.webprint-footnote-continued`.
-- **Columns and rows:** `column-count`/`column-gap` split text across columns at fixed height; flex rows defer whole overflowing items; grid rows chunk by computed track height.
-- **Replaced elements:** images, SVG, canvas, etc. move whole instead of splitting.
-- **Imports:** `@import` rules (including data URLs, nested imports, media qualifiers and cycle protection) are inlined before processing.
-- **Media and scoping:** `@media print` stays for print and gets a `.webprint-output`-scoped copy for screen preview and measurement; `html`/`:root`/`body` map to the output root; body classes are mirrored.
-- **Conditional media and wrappers:** feature queries stay wrapped. Top-level `@supports`, `@layer`, `@container` stay as written; inside `@media print`, their inner rules get scoped preview copies.
+### Pages and margins
+
+- `@page`, named pages, `:first`, `:left`, `:right`, `:blank` and `:nth()` with numbers, `odd`, `even`, `An+B` and negative formulas.
+- `size`: A3 to A6, B4, B5, JIS-B4, JIS-B5, letter, legal, ledger, explicit lengths, portrait and landscape.
+- `margin` shorthand and longhands.
+- All 16 margin boxes.
+- `bleed` adds outer page size and offsets the page box. The printed sheet size includes bleed.
+- `marks: crop cross` renders corner crop marks and edge cross marks.
+
+### Margin content
+
+- Strings, quotes, `none` and `normal`.
+- `counter(page)` and `counter(pages)` in decimal, roman and alpha styles.
+- `string(name [, first|start|last|first-except])`.
+- `target-counter("#id", page)`.
+- `leader(". ")` fills the remaining line width.
+- Other declarations become inline styles.
+
+### Running text and breaks
+
+- `string-set` with strings, `attr()`, `content()` and comma-separated assignments.
+- `break-before` and `break-after`: `page`, `always`, `left`, `right` and blank parity pages.
+- `break-inside: avoid` and the legacy `page-break-*` fallback.
+- Table rows stay whole.
+- A heading with `break-after: avoid` moves with about 2.5 lines of following content.
+
+### Splitting and flow
+
+- Leaf blocks split at the last fitting line at a word boundary.
+- Ordered lists keep their numbering across splits.
+- Tables repeat `thead` and `colgroup`.
+- `float: footnote` removes notes from flow, adds numbered `.webprint-footnote-call` markers and renders `.webprint-footnote` entries in `.webprint-footnote-area`.
+- `@page { @footnote { ... } }` styles the footnote area.
+- The footnote area reserves space in the page flow. Notes that do not fit split at a word boundary and continue on a new page as `.webprint-footnote-continued`.
+- `column-count` and `column-gap` split text across columns at fixed height.
+- Flex rows move whole overflowing items to the next page.
+- Grid rows move as tracks by computed track height.
+- Images, SVG, canvas and other replaced elements move whole instead of splitting.
+
+### Imports, media and scoping
+
+- `@import` rules are inlined before processing. This includes data URLs, nested imports, media qualifiers and cycle protection.
+- `@media print` stays for print and gets a `.webprint-output`-scoped copy for screen preview and measurement.
+- `html`, `:root` and `body` map to the output root. Body classes are mirrored.
+- Feature queries stay wrapped.
+- Top-level `@supports`, `@layer` and `@container` stay as written. Inside `@media print`, inner rules get scoped preview copies.
 
 ## Limits
 
-- Page floats beyond footnotes and running elements beyond `string-set`/margin boxes are not covered.
-- Arbitrary fragmentation inside a single grid cell is not attempted; grid rows move as tracks.
+- Page floats beyond footnotes are not covered.
+- Running elements beyond `string-set` and margin boxes are not covered.
+- Arbitrary fragmentation inside a single grid cell is not attempted. Grid rows move as tracks.
 
 ## Next
 

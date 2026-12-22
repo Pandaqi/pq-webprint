@@ -42,8 +42,8 @@ class CoverSidecarTests(unittest.TestCase):
             "metadata": {"title": "Moon Garden", "author": "Pandaqi", "language": "en"},
             "source": {"adapter": "content"},
             "content": {
-                "chapters": [{"markdown": "---\ntitle: First\nclicky_number: \"7\"\n---\n# First\n\nBody."}],
-                "chapterMeta": [{"param": "clicky_number", "template": "(Clix: %key%)"}],
+                "chapters": [{"markdown": "---\ntitle: First\ntag_number: \"7\"\n---\n# First\n\nBody."}],
+                "chapterMeta": [{"param": "tag_number", "template": "(Tag: %key%)"}],
             },
         }), encoding="utf-8")
         (root / "shared" / "series.baseconfig").write_text(json.dumps({
@@ -75,9 +75,9 @@ class CoverSidecarTests(unittest.TestCase):
             self.assertTrue(design.has_design(loaded))
             chapter = model.parts[0].chapters[0]
             self.assertEqual(chapter.title, "First")
-            self.assertEqual(chapter.params.get("clicky_number"), "7")
-            self.assertIn('<p class="chapter-metadata">(Clix: 7)</p>', chapter.body)
-            self.assertNotIn("clicky_number:", chapter.body)
+            self.assertEqual(chapter.params.get("tag_number"), "7")
+            self.assertIn('<p class="chapter-metadata">(Tag: 7)</p>', chapter.body)
+            self.assertNotIn("tag_number:", chapter.body)
             details = design.wrap_details(
                 "kdp", "paperback", 100, 6.0, 9.0, "white", loaded.data["cover"],
             )

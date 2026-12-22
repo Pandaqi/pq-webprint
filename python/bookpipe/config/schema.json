@@ -308,6 +308,106 @@
             },
             "part": {
               "type": "string"
+            },
+            "epitaph": {
+              "$ref": "#/$defs/decoration"
+            },
+            "signoff": {
+              "$ref": "#/$defs/decoration"
+            }
+          }
+        }
+      ]
+    },
+    "decoration": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "mode": {
+              "enum": [
+                "explicit",
+                "all"
+              ]
+            },
+            "placement": {
+              "type": "string"
+            },
+            "layout": {
+              "enum": [
+                "stack",
+                "inline"
+              ]
+            },
+            "class": {
+              "type": "string"
+            },
+            "param": {
+              "type": "string"
+            },
+            "values": {
+              "type": [
+                "object",
+                "array",
+                "string"
+              ]
+            },
+            "counter": {
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "chapterNumber": {
+              "type": "boolean"
+            },
+            "indexBy": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "template": {
+              "type": "string"
+            },
+            "image": {
+              "type": "string"
+            },
+            "imageAlt": {
+              "type": "string"
+            },
+            "alt": {
+              "type": "string"
+            },
+            "html": {
+              "type": "string"
+            },
+            "css": {
+              "type": "string"
+            },
+            "style": {
+              "type": "object",
+              "additionalProperties": true
             }
           }
         }
@@ -362,6 +462,12 @@
               }
             }
           }
+        },
+        "epitaph": {
+          "$ref": "#/$defs/decoration"
+        },
+        "signoff": {
+          "$ref": "#/$defs/decoration"
         }
       }
     },

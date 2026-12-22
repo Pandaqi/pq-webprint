@@ -23,7 +23,7 @@ from ..errors import BuildError
 from ..hooks import HookContext, load_hooks
 from ..plugins import load_theme_module
 from ..sources.base import BookModel, Chapter, Part
-from . import common
+from . import common, decorations
 
 TITLE_MIN_SIZE = 18.0
 
@@ -232,9 +232,14 @@ blockquote {{ margin: 5mm 8mm; font-style: italic; }}
 blockquote p {{ text-indent: 0; }}
 ul, ol {{ margin: 4mm 0 4mm 6mm; padding-left: 4mm; }}
 li {{ margin-bottom: 1mm; }}
-img {{ max-width: 100%; }}
+img {{ max-width: 100%; height: auto; }}
+p img {{ max-width: calc(100% - 5mm); }}
+p:has(> img:only-child) {{ text-indent: 0; text-align: center; }}
+p:has(> img:only-child) > img {{ display: block; max-width: 100%; height: auto; margin: 0 auto; }}
+{context.get('decoration_css', '')}
 h3 {{ margin: 12mm 0 4mm; font-size: 12pt; break-after: avoid; }}
 h4 {{ margin: 9mm 0 3mm; font-size: 11pt; break-after: avoid; }}
+{context.get('extra_css', '')}
 """
 
 
@@ -576,6 +581,8 @@ def build_pdf(
         extra_css += "\n" + inline_css
     if not (config.get("toc") or {}).get("pageNumbers", True):
         extra_css += "\n.toc-dots, .toc-number { display: none; }\n"
+    if model.extra.get("decoration_css"):
+        extra_css += "\n" + str(model.extra["decoration_css"])
 
     css_context = {
         "geometry": geometry,
@@ -583,6 +590,7 @@ def build_pdf(
         "chapter_pages_css": chapter_pages_css,
         "page_numbers": bool(config.get("pageNumbers", True)),
         "drop_caps": bool(config.get("dropCaps", True)),
+        "decoration_css": decorations.decoration_css_pdf(),
         "extra_css": extra_css,
         "font_faces": font_faces,
         "config": config,
@@ -751,12 +759,27 @@ def build_pdf(
                 if drop_caps and chapter.layout != "centered":
                     body_html = re.sub(r"<p>", '<p class="chapter-first">', body_html, count=1)
                 section_class = f"chapter {page_name}" + (" centered" if chapter.layout == "centered" else "")
+                epitaph_html = decorations.render_decoration(
+                    chapter.epitaph, work, f"epitaph-{part_index}-{chapter.number}"
+                )
+                signoff_html = decorations.render_decoration(
+                    chapter.signoff, work, f"signoff-{part_index}-{chapter.number}"
+                )
+                epitaph_above = bool(chapter.epitaph and chapter.epitaph.get("placement") == "above")
                 parts.append(f'<section class="{section_class}" id="bp-chapter-{part_index}-{chapter.number}">')
                 if chapter.heading:
+                    if epitaph_html and epitaph_above:
+                        parts.append(epitaph_html)
                     parts.append(f"<h2>{html.escape(chapter.label)}</h2>")
                     if dividers_on and chapter.layout != "centered":
                         parts.append('<img class="chapter-divider" src="scene-divider.png" alt="" />')
+                    if epitaph_html and not epitaph_above:
+                        parts.append(epitaph_html)
+                elif epitaph_html:
+                    parts.append(epitaph_html)
                 parts.append(body_html)
+                if signoff_html:
+                    parts.append(signoff_html)
                 parts.append("</section>")
                 parts.append(slot("afterChapter", part, chapter))
             parts.append(slot("afterPart", part))

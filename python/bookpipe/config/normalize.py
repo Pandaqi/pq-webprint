@@ -71,6 +71,10 @@ def _rebase_chapters(items, fragment_dir: Path, base_dir: Path):
             entry = copy.deepcopy(item)
             if entry.get("file"):
                 entry["file"] = _rebase(entry["file"], fragment_dir, base_dir)
+            for key in ("epitaph", "signoff"):
+                block = entry.get(key)
+                if isinstance(block, dict) and isinstance(block.get("image"), str):
+                    block["image"] = _rebase(block["image"], fragment_dir, base_dir)
             result.append(entry)
         else:
             result.append(item)
@@ -223,6 +227,10 @@ def _rebase_config_refs(data: dict, fragment_dir: Path, base_dir: Path) -> dict:
         for key in CONTENT_KEYS:
             if isinstance(content.get(key), list):
                 content[key] = _rebase_chapters(content[key], fragment_dir, base_dir)
+        for key in ("epitaph", "signoff"):
+            block = content.get(key)
+            if isinstance(block, dict) and isinstance(block.get("image"), str):
+                block["image"] = _rebase(block["image"], fragment_dir, base_dir)
     for kind in ("pdf", "epub"):
         if isinstance(out.get(kind), dict):
             out[kind] = _rebase_block_refs(out[kind], fragment_dir, base_dir)

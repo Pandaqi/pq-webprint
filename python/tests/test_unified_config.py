@@ -228,7 +228,7 @@ class UnifiedConfigTests(unittest.TestCase):
                     "formatVersion": 1,
                     "metadata": {"title": "Options", "language": "en"},
                     "source": {"series": "Disks", "seriesNumber": 3},
-                    "pdf": {"titlePage": {"lines": ["The Handheld Disk", "Volume {{seriesNumber}}"]}},
+                    "pdf": {"titlePage": {"lines": ["Sample Series", "Volume {{seriesNumber}}"]}},
                     "epub": {"frontMatter": ["title"], "titlePage": {"lines": ["Series {{series}}", "{{metadata.title}} #{{source.seriesNumber}}"]}},
                     "content": {"chapters": [
                         {"markdown": "# Lesson\n\nCentered.", "numbered": False, "heading": False, "layout": "centered"},
@@ -246,7 +246,7 @@ class UnifiedConfigTests(unittest.TestCase):
             self.assertEqual([chapter.number for chapter in chapters], [1, 2, 3, 4])
             self.assertEqual(chapters[0].layout, "centered")
             self.assertFalse(chapters[0].heading)
-            self.assertEqual(common.title_page_lines(loaded, model, loaded.data["pdf"]), ["The Handheld Disk", "Volume 3"])
+            self.assertEqual(common.title_page_lines(loaded, model, loaded.data["pdf"]), ["Sample Series", "Volume 3"])
             self.assertEqual(common.title_page_lines(loaded, model, loaded.data["epub"]), ["Series Disks", "Options #3"])
             markdown = epub.make_epub_markdown(
                 loaded, "plain", model, {}, root, False,
@@ -275,9 +275,9 @@ class UnifiedConfigTests(unittest.TestCase):
                     "formatVersion": 1,
                     "metadata": {"title": "Meta Book", "language": "en"},
                     "content": {
-                        "chapterMeta": [{"param": "clix", "template": "(Clix: %key%)"}],
+                        "chapterMeta": [{"param": "badge", "template": "(Badge: %key%)"}],
                         "chapters": [
-                            {"markdown": "---\ntitle: First\nclix: \"1\"\n---\n# First\n\nBody."},
+                            {"markdown": "---\ntitle: First\nbadge: \"1\"\n---\n# First\n\nBody."},
                         ],
                     },
                 }),
@@ -286,7 +286,7 @@ class UnifiedConfigTests(unittest.TestCase):
             loaded = load_config(root / "book.printconfig")
             model = load_adapter(loaded).load_book(loaded, "en")
             body = model.parts[0].chapters[0].body
-            self.assertTrue(body.startswith('<p class="chapter-metadata">(Clix: 1)</p>'))
+            self.assertTrue(body.startswith('<p class="chapter-metadata">(Badge: 1)</p>'))
             self.assertNotIn("# First", body)
             markdown = epub.make_epub_markdown(
                 loaded, "plain", model, {}, root, False,

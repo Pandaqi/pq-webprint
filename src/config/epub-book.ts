@@ -1,4 +1,5 @@
 import { buildFixedLayoutEpub, buildReflowableEpub } from "../epub";
+import { DECORATION_CSS } from "./core/decorations";
 import type { FixedLayoutEpubOptions, ReflowableEpubOptions } from "../epub";
 import { interpolateTemplate, resolveReleaseDate } from "./core/merge";
 import type { ResolvedBook } from "./core/types";
@@ -47,7 +48,9 @@ const sharedStyleCss = (book: ResolvedBook): string =>
 
 const resolveCss = (book: ResolvedBook): string | undefined =>
 {
-    const parts = [sharedStyleCss(book), book.styleCss, book.epubCss].filter((part) => !!part && part.trim().length > 0);
+    const hasDecorations = book.chapters.some((chapter) => !!chapter.epitaph || !!chapter.signoff);
+    const parts = [sharedStyleCss(book), book.styleCss, book.epubCss, hasDecorations ? DECORATION_CSS : ""]
+        .filter((part) => !!part && part.trim().length > 0);
     return parts.length > 0 ? parts.join("\n") : undefined;
 };
 
@@ -68,7 +71,12 @@ const sharedOptions = (book: ResolvedBook): ReflowableEpubOptions =>
         author: book.metadata.author,
         language: book.metadata.language ?? book.locale,
         identifier: resolveIdentifier(book),
-        chapters: book.chapters.map((chapter) => ({ title: chapter.title, html: chapter.html })),
+        chapters: book.chapters.map((chapter) => ({
+            title: chapter.title, html: chapter.html,
+            beforeHeadingHtml: chapter.epitaph?.placement === "above" ? chapter.epitaph.markup : undefined,
+            afterHeadingHtml: chapter.epitaph && chapter.epitaph.placement === "below" ? chapter.epitaph.markup : undefined,
+            afterBodyHtml: chapter.signoff?.markup,
+        })),
         css: resolveCss(book),
         metadata: resolveMetadata(book),
         coverImage: coverEnabled ? book.coverImage : undefined,

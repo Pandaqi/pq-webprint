@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from bookpipe import artifacts
+from bookpipe.cover import spec as cover_spec
 from bookpipe.config.loader import load_config
 from bookpipe.errors import StoreError
 from bookpipe.stores import categories, d2d, fields, fill as fill_mod, guards, kdp, locales, state, web
@@ -552,6 +556,169 @@ class StoreHelperTests(unittest.TestCase):
         })
         with self.assertRaises(StoreError):
             d2d.handle_d2d_final(stuck, "paperback", {}, selectors)
+
+
+class D2DFlowTests(unittest.TestCase):
+    def test_d2d_wrap_uses_cover_target_and_one_pixel_tolerance(self) -> None:
+        import pymupdf
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            loaded = _write_project_and_config(root)
+            loaded.data["cover"] = {"targets": {"d2d": {"paperback": {"spineExtra": 0.25}}}}
+            cover = loaded.data["cover"]
+            pages = 100
+            expected = cover_spec.details("d2d", "paperback", pages, 5.5, 8.5, "Cream", cover)
+            default = cover_spec.details("d2d", "paperback", pages, 5.5, 8.5, "Cream", None)
+            self.assertNotEqual(expected["width_in"], default["width_in"])
+            width_px = round(expected["width_in"] * 300)
+            height_px = round(expected["height_in"] * 300)
+            entry = {"pages": pages, "print": {"trim_size": "5.5 x 8.5", "paper": "Cream"}}
+
+            def make_pdf(name: str, width: int, height: int) -> Path:
+                document = pymupdf.open()
+                document.new_page(width=width / 300 * 72, height=height / 300 * 72)
+                path = root / name
+                document.save(str(path))
+                document.close()
+                return path
+
+            d2d.check_d2d_wrap(
+                loaded, "test-book", "en", entry,
+                {"d2d_paperback_wraparound_pdf": make_pdf("good.pdf", width_px, height_px)},
+            )
+            d2d.check_d2d_wrap(
+                loaded, "test-book", "en", entry,
+                {"d2d_paperback_wraparound_pdf": make_pdf("near.pdf", width_px + 1, height_px)},
+            )
+            with self.assertRaises(StoreError) as caught:
+                d2d.check_d2d_wrap(
+                    loaded, "test-book", "en", entry,
+                    {"d2d_paperback_wraparound_pdf": make_pdf("wrong.pdf", width_px + 2, height_px)},
+                )
+            message = str(caught.exception)
+            self.assertIn("configured D2D target", message)
+            self.assertNotIn("live D2D template", message)
+
+    def test_d2d_create_skips_controls_that_already_hold_values(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            loaded = _write_project_and_config(Path(temp))
+            start = _FakeItem("START EBOOK", [])
+            cover = _FakeItem("cover", [], checked=True)
+            audience = _FakeItem("audience", [], checked=True)
+            language = _FakeItem("English", [])
+            series = _FakeItem("Test Series", [])
+            page = _FakePage({
+                "button#start-ebook-button": [start],
+                "#front-cover-upload-1": [cover],
+                "#target-audience-age-0": [audience],
+                "#language[role=combobox]": [language],
+                "#series[role=combobox]": [series],
+            })
+            selectors = {
+                "cover_art_own": ["#front-cover-upload-1"],
+                "audience_general": ["#target-audience-age-0"],
+                "language_combo": ["#language[role=combobox]"],
+                "series_combo": ["#series[role=combobox]"],
+                "volume_number": ["#volumeNumber"],
+                "search_terms": ["#searchTerms"],
+                "age_range_combo": ["#age-range[role=combobox]"],
+            }
+            values = {"language": "English", "series_title": "Test Series"}
+            with redirect_stdout(io.StringIO()):
+                d2d.handle_d2d_create(page, values, selectors, loaded, "en", {})
+            self.assertEqual(page.log, [])
+
+            cover2 = _FakeItem("cover", [], checked=False)
+            filename = _FakeItem("cover.jpg", [])
+            audience2 = _FakeItem("audience", [], checked=True)
+            page2 = _FakePage({
+                "button#start-ebook-button": [_FakeItem("START EBOOK", [])],
+                "#front-cover-upload-1": [cover2],
+                "#upload-front-cover-fileName": [filename],
+                "#target-audience-age-0": [audience2],
+                "#language[role=combobox]": [_FakeItem("English", [])],
+                "#series[role=combobox]": [_FakeItem("Test Series", [])],
+            })
+            with redirect_stdout(io.StringIO()):
+                d2d.handle_d2d_create(page2, values, selectors, loaded, "en", {})
+            self.assertEqual(page2.log, [])
+
+    def test_d2d_create_fills_age_after_bisac_and_prints_selected(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            loaded = _write_project_and_config(Path(temp))
+            age = _FakeItem("9-12", [])
+            page = _FakePage({
+                "button#start-ebook-button": [_FakeItem("START EBOOK", [])],
+                "#front-cover-upload-1": [_FakeItem("cover", [], checked=True)],
+                "#target-audience-age-0": [_FakeItem("audience", [], checked=True)],
+                "#age-range[role=combobox]": [age],
+            })
+            selectors = {
+                "cover_art_own": ["#front-cover-upload-1"],
+                "audience_general": ["#target-audience-age-0"],
+                "age_range_combo": ["#age-range[role=combobox]"],
+                "volume_number": ["#volumeNumber"],
+                "search_terms": ["#searchTerms"],
+            }
+            order = []
+            output = io.StringIO()
+
+            def fake_bisac(_page, _selected):
+                order.append("bisac")
+                return 0
+
+            def fake_combo(_page, _selectors, label):
+                order.append(f"age:{label}")
+                return "9-12"
+
+            with mock.patch.object(d2d, "select_d2d_bisac", fake_bisac), \
+                    mock.patch.object(d2d.web, "choose_combo", fake_combo), \
+                    redirect_stdout(output):
+                d2d.handle_d2d_create(page, {"reading_age": "9-12"}, selectors, loaded, "en", {})
+            self.assertEqual(order, ["bisac", "age:9-12"])
+            self.assertIn("age 9-12", output.getvalue())
+
+    def test_d2d_validation_text_reads_alerts_and_body_lines(self) -> None:
+        page = _FakePage({
+            "body": [_FakeItem("Save and Continue\nTitle is required\nPlease choose a language\nAll good", [])],
+            "[role=alert]": [_FakeItem("Invalid cover file", [])],
+        })
+        text = d2d._d2d_validation_text(page)
+        self.assertIn("Invalid cover file", text)
+        self.assertIn("Title is required", text)
+        self.assertIn("Please choose a language", text)
+        self.assertNotIn("All good", text)
+        self.assertNotIn("Save and Continue", text)
+
+    def test_d2d_go_to_books_retries_and_reports_server_errors(self) -> None:
+        class _BooksPage(_FakePage):
+            def __init__(self, responses):
+                super().__init__({})
+                self.responses = responses
+                self.calls = 0
+                self.url = "https://draft2digital.com/book"
+
+            def title(self):
+                return "Bookshelf"
+
+            def goto(self, *_args, **_kwargs):
+                self.calls += 1
+                state = self.responses[min(self.calls - 1, len(self.responses) - 1)]
+                self.items = {"body": [_FakeItem(state, [])]}
+                if state == "ready":
+                    self.items["a.viewbook-link"] = [_FakeItem("Test Book", [], visible=True)]
+
+        retry = _BooksPage(["502 Bad Gateway", "502 Bad Gateway", "ready"])
+        d2d._go_to_books(retry)
+        self.assertEqual(retry.calls, 3)
+
+        broken = _BooksPage(["503 Service Unavailable"])
+        with self.assertRaises(StoreError) as caught:
+            d2d._go_to_books(broken)
+        self.assertEqual(broken.calls, 3)
+        self.assertIn("D2D server error", str(caught.exception))
+        self.assertNotIn("Could not find the D2D book", str(caught.exception))
 
 
 class FillTabTests(unittest.TestCase):
