@@ -21,3 +21,7 @@ class StoreError(BookpipeError):
 
 class LoginRequired(StoreError):
     """The store session is signed out. Stop and wait for a login."""
+
+
+class WeeklyLimit(StoreError):
+    """KDP's weekly title limit blocked the step. Stop at once and run again later."""

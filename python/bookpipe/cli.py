@@ -108,6 +108,8 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--edition", default="all", help="edition or comma-separated list")
         command.add_argument("--dry-run", action="store_true")
         command.add_argument("--create", action="store_true", help="allow a new KDP title when configured")
+        command.add_argument("--adopt", action="append", default=None, metavar="[EDITION=]ID",
+                             help="take over an existing KDP draft by id (repeatable)")
         command.add_argument("--no-series", action="store_true")
         command.add_argument("--login-timeout", type=int, default=600)
         command.add_argument("--book-id", help="open a known store book id")

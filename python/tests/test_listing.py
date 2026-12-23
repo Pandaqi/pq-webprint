@@ -232,6 +232,59 @@ class ListingDriftTests(unittest.TestCase):
             self.assertEqual(path, bundle / "publish.json")
             self.assertEqual(existing["languages"]["en"]["title"], "The Small Lantern")
 
+    def test_listing_resolves_keyword_pools_and_platform_pools(self):
+        if not EXAMPLE.is_dir():
+            self.skipTest("standalone example is not beside the package")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "book"
+            shutil.copytree(EXAMPLE, source)
+            bundle = root / "out" / "standalone-example"
+            (bundle / "en").mkdir(parents=True)
+            for name in ("standalone-example-en.pdf", "standalone-example-en.epub", "cover.jpg"):
+                (bundle / "en" / name).write_bytes(b"example " + name.encode("ascii"))
+            manifest = {
+                "formatVersion": 1,
+                "bundle": "standalone-example",
+                "title": "The Small Lantern",
+                "languages": {
+                    "en": {
+                        "slug": "standalone-example",
+                        "title": "The Small Lantern",
+                        "page_count": 2,
+                        "files": {
+                            "pdf": "en/standalone-example-en.pdf",
+                            "epub": "en/standalone-example-en.epub",
+                            "cover_jpg": "en/cover.jpg",
+                        },
+                    }
+                },
+            }
+            (bundle / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            config_path = source / "standalone-book.printconfig"
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            config["languages"]["en"]["store"] = {
+                "keywords": {"must": ["Must A"], "option": ["Opt A", "Opt B", "Opt C"]},
+                "keywordsByPlatform": {
+                    "kdp": {"must": ["KDP Must"], "option": ["K1", "K2"]},
+                    "d2d": ["d1", "d2"],
+                },
+                "kdp": {"accessibility": {"images": "all"}},
+            }
+            config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
+            loaded = load_config(config_path)
+            adapter = load_adapter(loaded)
+            models = {"en": adapter.load_book(loaded, "en")}
+            listing, _warnings, _skipped = listing_generate.build_listing(
+                loaded, models, adapter, bundle_path=bundle
+            )
+            entry = listing["languages"]["en"]
+            self.assertEqual(entry["keywords"][0], "Must A")
+            self.assertEqual(sorted(entry["keywords"][1:]), ["Opt A", "Opt B", "Opt C"])
+            self.assertEqual(entry["keywords_by_platform"]["d2d"], ["d1", "d2"])
+            self.assertEqual(entry["keywords_by_platform"]["kdp"][0], "KDP Must")
+            self.assertEqual(sorted(entry["keywords_by_platform"]["kdp"][1:]), ["K1", "K2"])
+
 
 class DescriptionTemplateTests(unittest.TestCase):
     def test_template_fills_builtin_and_custom_values_with_escaping(self):

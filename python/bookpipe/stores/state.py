@@ -116,6 +116,7 @@ class KdpState:
     def __init__(self, loaded):
         self.loaded = loaded
         self.state = load_kdp_state(loaded)
+        self.adopted = False  # `--adopt` ids were applied in this run
 
     def listing(self, bundle: str, lang: str) -> dict:
         return kdp_listing(self.state, bundle, lang)

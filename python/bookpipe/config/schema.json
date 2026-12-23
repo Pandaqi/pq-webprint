@@ -625,16 +625,10 @@
           "type": "string"
         },
         "keywords": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "$ref": "#/$defs/namePool"
         },
         "categories": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "$ref": "#/$defs/namePool"
         },
         "series": {
           "type": "object",
@@ -665,6 +659,12 @@
         },
         "publisher": {
           "type": "string"
+        },
+        "expandedDistribution": {
+          "type": "boolean"
+        },
+        "kdp": {
+          "$ref": "#/$defs/kdpOptions"
         },
         "isbn": {
           "type": "object",
@@ -732,11 +732,124 @@
         "keywordsByPlatform": {
           "type": "object",
           "additionalProperties": {
-            "type": "array",
-            "items": {
-              "type": "string"
+            "$ref": "#/$defs/namePool"
+          }
+        },
+        "editions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "namePool": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "must": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "option": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
+        }
+      ]
+    },
+    "kdpOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accessibility": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "images": {
+              "enum": [
+                "unknown",
+                "none",
+                "some",
+                "all"
+              ]
+            }
+          }
+        },
+        "aiContent": {
+          "oneOf": [
+            {
+              "const": false
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "texts": {
+                  "enum": [
+                    "none",
+                    "some-minimal",
+                    "some-extensive",
+                    "entire-minimal",
+                    "entire-extensive"
+                  ]
+                },
+                "images": {
+                  "enum": [
+                    "none",
+                    "few-minimal",
+                    "few-extensive",
+                    "many-minimal",
+                    "many-extensive"
+                  ]
+                },
+                "translations": {
+                  "enum": [
+                    "none",
+                    "some-minimal",
+                    "some-extensive",
+                    "entire-minimal",
+                    "entire-extensive"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "drm": {
+          "type": "boolean"
+        },
+        "adultContent": {
+          "type": "boolean"
+        },
+        "publicDomain": {
+          "type": "boolean"
+        },
+        "lowContent": {
+          "type": "boolean"
+        },
+        "largePrint": {
+          "type": "boolean"
+        },
+        "kdpSelect": {
+          "type": "boolean"
+        },
+        "royaltyRate": {
+          "enum": [35, 70]
         }
       }
     },

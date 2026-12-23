@@ -15,6 +15,7 @@ from pathlib import Path
 
 from ..errors import ConfigError
 from .defaults import deep_merge
+from .pools import resolve_pool
 
 INHERIT_KEYS = ("include", "extends")
 CONTENT_KEYS = ("frontMatter", "chapters", "backMatter")
@@ -620,7 +621,10 @@ def normalize_resolved(data: dict, explicit_adapter: bool = False, explicit_trim
     store_block = lang_block.get("store") if isinstance(lang_block.get("store"), dict) else {}
     for key in ("keywords", "publisher", "subtitle", "title", "author"):
         if store_block.get(key) and not metadata.get(key):
-            metadata[key] = copy.deepcopy(store_block[key])
+            value = store_block[key]
+            if key == "keywords" and isinstance(value, dict):
+                value = resolve_pool(value, f"{out['id']}:{meta_lang}:keywords")
+            metadata[key] = copy.deepcopy(value)
     if isinstance(store_block.get("description"), str) and not metadata.get("description"):
         metadata["description"] = store_block["description"]
 

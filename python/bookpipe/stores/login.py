@@ -82,11 +82,20 @@ def wait_for_login(context, page, platform: str, timeout: int = 600):
     print(f"{label} is not logged in. Log in in the open Chrome window; "
           f"this run continues by itself for up to {minutes} min.", flush=True)
     deadline = time.time() + timeout
+    next_report = time.time() + 30
     while time.time() < deadline:
-        found = logged_in_page(context, domain)
+        try:
+            found = logged_in_page(context, domain)
+        except Exception as error:  # noqa: BLE001
+            print(f"{label} login check failed: {error}", flush=True)
+            found = None
         if found is not None:
             print(f"{label} login seen.", flush=True)
             return found
+        if time.time() >= next_report:
+            left = int(max(0, deadline - time.time()))
+            print(f"{label} login wait: {left // 60} min left", flush=True)
+            next_report = time.time() + 30
         time.sleep(2)
     return None
 

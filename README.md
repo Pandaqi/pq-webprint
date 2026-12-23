@@ -34,41 +34,6 @@ And enjoy the benefits of a clean coding architecture.
 - **Tree-Shakeable**: anything you don't use is _not bundled with your code_.
 - **Use However You Want:** Import modules or include a `<script>` tag with one standalone browser file.
 
-## Why?
-
-For years, my websites (such as [Pandaqi](https://pandaqi.com) and [The Saga Of Life](https://thesagaoflife.com)) allowed users to ...
-
-* Generate board game material on the fly ( = export high-resolution, complex PDFs).
-* Read interactive rulebooks, and print them ( = turn that rulebook into a high-quality PDF with page numbers and more)
-* Turn my free online fantasy short stories into a printable format. (I also used this system myself to create their PDF/ebook versions to sell in stores.)
-
-I used `Paged.js` and `jsPDF` for this. They were the best (or only) thing many many years ago. 
-
-But ... I was never satisfied! In general, sure, but now I'm specifically talking about being dissatisfied with having to use these dependencies.
-
-* **They are quite large.** That's especially wasteful if you only use a tiny subset of PDF features, like my game material did.
-* **They are quite slow.** Generating a PDF on Pandaqi could sometimes take up to a minute, and I always had the strong feeling that was absolutely not supposed to be the case.
-* **They can be hard to use and unreliable.** Especially `Paged.js` has all sorts of weird undocumented behavior that made it very hard to connect to my own systems. Because they lacked types or complete documentation, I was constantly left guessing what on earth was going on.
-
-So I wrote a plan for what I needed, based on my experience and my other frameworks that had to use it. I've been using `Paged.js` to turn my books (written in Markdown) into PDFs for 5+ years now, so I had a long list of things to change. I asked AI coding agents to challenge the plan, improve it, and then build it.
-
-This framework is the end result!
-
-* It's about 3x faster than the originals. 
-* It's about 10x smaller. 
-* It supports EPUB and other features the originals never did.
-* All the features I was missing, or found extremely unreliable/hard to use, have been changed into something I find preferable.
-
-This is not a slight against Paged and jsPDF. I am glad they exist, otherwise my old projects would not have been able to exist, and this framework would've taken far longer to figure out. I'm just explaining why I made it!
-
-## Built with PQ Webprint
-
-These book series use this framework for their print and ebook files.
-
-- [The Saga of Life](https://tiamopastoor.com/books/the-saga-of-life/) by Tiamo Pastoor.
-- [Wildebyte Arcades](https://tiamopastoor.com/series/wildebyte-arcades/) by Tiamo Pastoor, including [Burglars of Bohim](https://tiamopastoor.com/books/wildebyte-arcades/handheld-disk/burglars-of-bohim/) and [One Stroke Wonders](https://tiamopastoor.com/books/wildebyte-arcades/handheld-disk/one-stroke-wonders/).
-- More books and series are on [tiamopastoor.com](https://tiamopastoor.com/books).
-
 ## Quick start
 
 ### Print a page
@@ -157,17 +122,6 @@ bunx pq-webprint validate moon.printconfig
 bunx pq-webprint build moon.printconfig --out out --format pdf,epub,reader
 ```
 
-Chapter decorations can live in Markdown frontmatter. This shows an icon and `Badge: 7` under the heading.
-
-```markdown
----
-title: A Quiet Morning
-epitaph: "Badge: 7"
-epitaph-image: images/star.png
-epitaph-alt: Star icon
----
-```
-
 See the [book config guide](https://pandaqi.github.io/pq-webprint/guide/config) and [decorations guide](https://pandaqi.github.io/pq-webprint/guide/decorations).
 
 ### Edit in the browser
@@ -179,6 +133,41 @@ mountEditor({ target: "#editor", format: "pdf" })
 ```
 
 Upload files, edit the config or hooks and preview PDF, EPUB, reader, cover and wrap output. The editor is a separate entry. For a script tag, use `dist/pq-webprint.editor.global.js`.
+
+## Why?
+
+For years, my websites (such as [Pandaqi](https://pandaqi.com) and [The Saga Of Life](https://thesagaoflife.com)) allowed users to ...
+
+* Generate board game material on the fly ( = export high-resolution, complex PDFs).
+* Read interactive rulebooks, and print them ( = turn that rulebook into a high-quality PDF with page numbers and more)
+* Turn my free online fantasy short stories into a printable format. (I also used this system myself to create their PDF/ebook versions to sell in stores.)
+
+I used `Paged.js` and `jsPDF` for this. They were the best (or only) thing many many years ago. 
+
+But ... I was never satisfied! In general, sure, but now I'm specifically talking about being dissatisfied with having to use these dependencies.
+
+* **They are quite large.** That's especially wasteful if you only use a tiny subset of PDF features, like my game material did.
+* **They are quite slow.** Generating a PDF on Pandaqi could sometimes take up to a minute, and I always had the strong feeling that was absolutely not supposed to be the case.
+* **They can be hard to use and unreliable.** Especially `Paged.js` has all sorts of weird undocumented behavior that made it very hard to connect to my own systems. Because they lacked types or complete documentation, I was constantly left guessing what on earth was going on.
+
+So I wrote a plan for what I needed, based on my experience and my other frameworks that had to use it. I've been using `Paged.js` to turn my books (written in Markdown) into PDFs for 5+ years now, so I had a long list of things to change. I asked AI coding agents to challenge the plan, improve it, and then build it.
+
+This framework is the end result!
+
+* It's about 3x faster than the originals. 
+* It's about 10x smaller. 
+* It supports EPUB and other features the originals never did.
+* All the features I was missing, or found extremely unreliable/hard to use, have been changed into something I find preferable.
+
+This is not a slight against Paged and jsPDF. I am glad they exist, otherwise my old projects would not have been able to exist, and this framework would've taken far longer to figure out. I'm just explaining why I made it!
+
+### Built with PQ Webprint
+
+These book series use this framework for their print and ebook files.
+
+- [The Saga of Life](https://tiamopastoor.com/books/the-saga-of-life/) by Tiamo Pastoor.
+- [Wildebyte Arcades](https://tiamopastoor.com/series/wildebyte-arcades/) by Tiamo Pastoor, including [Burglars of Bohim](https://tiamopastoor.com/books/wildebyte-arcades/handheld-disk/burglars-of-bohim/) and [One Stroke Wonders](https://tiamopastoor.com/books/wildebyte-arcades/handheld-disk/one-stroke-wonders/).
+- More books and series are on [tiamopastoor.com](https://tiamopastoor.com/books).
 
 ## Screenshots
 

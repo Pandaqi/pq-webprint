@@ -36,7 +36,7 @@ A cover config can live inline in `.printconfig` or in separate sidecar files:
 
 - `.coverconfig` holds the cover design: `dpi`, `trim`, `fonts`, `assets`, `vars`, `texts`, `front`, `back`, `spine`, `blurb`, `css`, `targets`, `paper`, `lossless`, `editions`, `platforms` and `pages`.
 - `.wrapconfig` holds wraparound settings and target overrides. Its keys merge into the cover block.
-- `.storeconfig` holds publishing and store form data: `publish` platforms and editions, plus per-language store metadata such as descriptions, keywords, categories, prices and print options.
+- `.storeconfig` holds publishing and store form data: `publish` platforms and editions, plus per-language store metadata such as descriptions, keywords, categories, prices, print options and KDP form answers.
 
 Reference a sidecar by path or with overrides:
 
@@ -277,11 +277,13 @@ bookpipe fill book.printconfig --dry-run
 
 `languages.<lang>.store` keys used by listings and form fill:
 
-- Identity: `title`, `subtitle`, `author`, `publisher`, `series`, `readingAge`, `isbn`, `locale`.
+- Identity: `title`, `subtitle`, `author`, `publisher`, `series`, `readingAge`, `isbn`, `locale`. `readingAge` is `{ "min", "max" }` (KDP takes minimum 0-15 and maximum 7-17).
 - Text: `description`, `descriptionBlurb`. A description can be a string, `{ "file": "..." }` or `{ "template": "...", "values": { ... } }`.
 - Market: `keywords`, `keywordsByPlatform`, `categories`, `categoryPaths`, `prices`, `print`.
+- Pools: `keywords`, `keywordsByPlatform.<platform>` and `categories` take a fixed list or `{ "must": [...], "option": [...] }`. `must` names come first; `option` names follow in a stable per-book order. KDP uses its first seven keywords and up to three mapped category paths per form; D2D uses all keywords and up to five BISAC codes.
+- KDP forms: `kdp` sets the KDP answers: `accessibility.images` (`unknown`, `none`, `some`, `all`), `aiContent` (`false` or an object with `texts`, `images`, `translations` levels), `drm`, `adultContent`, `publicDomain`, `lowContent`, `largePrint`, `kdpSelect` and `royaltyRate` (`35` or `70`). `expandedDistribution` toggles KDP Expanded Distribution. `editions` overrides store fields per edition, with an optional `kdp` or `d2d` block; the `kdp` answers are set once for the whole book.
 
-`publish.<platform>.editions` lists the editions to fill. `publish.kdp.allowCreateNew` controls KDP title creation.
+`publish.<platform>.editions` lists the editions to fill. `publish.kdp.allowCreateNew` controls KDP title creation. Full field tables are in `python/docs/config-reference.md` in the repository.
 
 ## Next
 

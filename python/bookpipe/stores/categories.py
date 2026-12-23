@@ -72,7 +72,9 @@ def d2d_bisac(loaded, lang: str, store: dict | None, categories) -> list[dict]:
         return []
     wanted: list[dict] = []
     seen: set[str] = set()
-    for category in list(categories or [])[:5]:
+    for category in categories or []:
+        if len(wanted) >= 5:
+            break
         entry = table.get(str(category).strip().casefold())
         if isinstance(entry, str):
             entry = {"path": entry}

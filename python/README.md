@@ -1,6 +1,12 @@
 # bookpipe
 
-One JSON file describes a book. `bookpipe` builds the local files. It can also fill Draft2Digital and Amazon KDP forms up to the final Publish page.
+A pipeline for easy book file creation and publishing.
+
+* One JSON file describes a book. 
+* `bookpipe` builds the local files. 
+* (Optional) It automatically fills Draft2Digital and Amazon KDP forms up to the final Publish page.
+
+The relevant commands are as follows.
 
 ```bash
 bookpipe validate path/to/my-book.printconfig
@@ -12,10 +18,14 @@ bookpipe run      path/to/my-book.printconfig --fill
 bookpipe browser  kdp
 ```
 
+More specifically,
+
 - `build` makes the cover, interior PDF, EPUB, wraparound files and `publish.json` listing.
 - Outputs go to `<config folder>/deliverables/<id>/<lang>/` unless the project sets `outputDir`.
-- `fill` starts the store browser when needed, fills the configured editions and stops before Publish, Release or Submit.
+- `fill` starts the store browser when needed, fills the configured editions and **stops before Publish, Release or Submit**.
 - No config setting turns off that safety guard.
+
+**DISCLAIMER: Draft2Digital and Amazon KDP regularly make minor changes to their (form) layout.** The pipeline was created conservatively to make sure it _never_ breaks anything, publishes anything, buys anything. Such changes are more likely to "subtly break" the pipeline, making it omit certain information or stall before the end. Manual review is always necessary, just like manually pressing that publish button ;) In any case, D2D and KDP have strict limits on the number of titles you can create (3 per day/3 per week), so abuse isn't possible either.
 
 ## Install
 
@@ -48,8 +58,11 @@ bookpipe fill standalone-book.printconfig --dry-run
 
 ## Shared config with pq-webprint
 
-`bookpipe` and `@pandaqi/pq-webprint` use the same `.printconfig` format. The schema is at `python/bookpipe/config/schema.json`. Both loaders normalize the same shared keys. Both merge `cover`, `wrap` and `store` sidecars.
+`bookpipe` and `@pandaqi/pq-webprint` use the same `.printconfig` format. 
 
+- The schema is at `python/bookpipe/config/schema.json`. 
+- Both loaders normalize the same shared keys. 
+- Both merge `cover`, `wrap` and `store` sidecars.
 - Shared keys, decorations and covers: [book config guide](../docs/guide/config.md), [decorations guide](../docs/guide/decorations.md), [covers guide](../docs/guide/covers.md).
 - Python adds project adapters, `projectFile`, `storeProfile`, plain-theme PDF output, store listings and store fill.
 - Fixed-layout EPUB, the browser editor and the web reader are TypeScript-only.
@@ -108,7 +121,7 @@ Store-only data can live in the public `<id>.printconfig` or in `store/<id>.prin
 - Keep `bookpipe.project.json` at the project root so all books share one `.publish-profile/` browser login.
 - Fill stops at any page with a final Publish, Release or Submit action. It never clicks one.
 - A Draft2Digital page with `0 change tokens` is published. Fill stops there.
-- KDP has one bookshelf entry per book and language. A missing title needs `publish.kdp.allowCreateNew` in the config or `--create` on the command line.
+- KDP has one bookshelf entry per book and language. A missing title needs `publish.kdp.allowCreateNew` in the config or `--create` on the command line. `--adopt [edition=]ID` takes over an existing unfinished draft by id; its other formats are added inside the same entry. Ids already saved in `.kdp-state.json` are skipped, so the same command can run again.
 - D2D wraparounds use the D2D template and are checked against its size before upload.
 
 ## Docs

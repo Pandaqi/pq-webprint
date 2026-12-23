@@ -11,6 +11,7 @@ from pathlib import Path
 from .. import release
 from ..artifacts import allowed_file_keys, bundle_dir, file_sha256, language_slug, read_json, read_manifest, wrap_entries
 from ..config.defaults import deep_merge
+from ..config.pools import resolve_pool
 from ..errors import BuildError
 from . import pricing
 
@@ -59,6 +60,21 @@ def _html_value(value: str) -> str:
     text = html.escape(str(value), quote=False)
     text = text.replace("---", "\u2014")
     return re.sub(r"(?<!\w)_(.+?)_(?!\w)", r"<i>\1</i>", text)
+
+
+def resolve_categories(value, book_id: str, lang: str) -> list[str]:
+    """Turn the store category setting into an ordered list of names."""
+    return resolve_pool(value, f"{book_id}:{lang}:categories")
+
+
+def resolve_keywords(value, book_id: str, lang: str, platform: str = "") -> list[str]:
+    """Turn the keyword setting into an ordered list of keywords.
+
+    Pools work like categories. A platform name gives that store's pool its
+    own stable order (`keywordsByPlatform.<platform>`).
+    """
+    kind = f"keywords:{platform}" if platform else "keywords"
+    return resolve_pool(value, f"{book_id}:{lang}:{kind}")
 
 
 def resolve_text(loaded, language: str, value, values: dict | None = None) -> str:
@@ -271,9 +287,14 @@ def build_listing(
             "publisher": store.get("publisher", ""),
             "language": lang,
         })
-        keywords = list(store.get("keywords") or [])
-        keywords_by_platform = store.get("keywordsByPlatform") or {}
-        categories = list(store.get("categories") or [])
+        keywords = resolve_keywords(store.get("keywords"), data["id"], lang)
+        raw_keywords_by_platform = store.get("keywordsByPlatform") or {}
+        keywords_by_platform = {
+            str(key): resolve_keywords(value, data["id"], lang, str(key))
+            for key, value in raw_keywords_by_platform.items()
+            if isinstance(value, (list, dict))
+        }
+        categories = resolve_categories(store.get("categories"), data["id"], lang)
         isbn = store.get("isbn") or {"paperback": "", "hardcover": ""}
         entry = {
             "title": title,
@@ -282,7 +303,7 @@ def build_listing(
             "author": author,
             "description": description,
             "keywords": keywords,
-            "keywords_by_platform": {str(key): list(value) for key, value in keywords_by_platform.items() if isinstance(value, list)},
+            "keywords_by_platform": keywords_by_platform,
             "categories": categories,
             "language": lang,
             "series": {"title": series_title, "number": int(series_number or 0)},

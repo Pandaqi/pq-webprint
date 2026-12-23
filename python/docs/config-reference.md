@@ -315,6 +315,7 @@ Hooks affect local files only and cannot change store safety rules.
 - The date feeds PDF and EPUB metadata, copyright years, the listing and store fill fields.
 - `allowCreateNew` permits a new KDP ebook when the title is not on the bookshelf.
 - Existing entries are always opened. `--create` overrides that for one run.
+- `--adopt [edition=]ID` takes over an unfinished KDP draft by id; its ids are kept in `.kdp-state.json`.
 - D2D has no hardcover.
 - The D2D create flow is idempotent. An existing draft auto-resumes.
 - Uploaded cover, audience, language and series values are checked before re-entry.
@@ -331,18 +332,108 @@ Under `languages.<lang>.store`:
 | `title`, `subtitle`, `author`, `cycle` | Store title data. |
 | `description` | HTML string, `{ "file": "...", "format": "html\|text\|markdown" }`, or `{ "template": "...", "format": "html\|text\|markdown", "values": { "name": "value" } }`. Tokens use `{{name}}` and are HTML-escaped in an HTML template. A triple hyphen becomes a long dash and `_text_` becomes italics. Built-in tokens: `title`, `subtitle`, `author`, `series`, `seriesNumber`, `number`, `blurb`, `descriptionBlurb`, `shortBlurb`, `publisher`, `language`. |
 | `descriptionBlurb` | Long unique blurb for this book. It fills `{{descriptionBlurb}}` and `{{blurb}}` in a description template. Falls back to the book blurb. |
-| `keywords` | Keyword list. |
-| `keywordsByPlatform` | Per-platform keyword overrides for `kdp` and `d2d`. |
-| `categories` | Category names, matched against configured category paths. |
+| `keywords` | Keyword list, or a pool `{ "must": [...], "option": [...] }` like `categories`. KDP fills its seven keyword fields with the first seven terms; D2D uses the full list as search terms. |
+| `keywordsByPlatform` | Per-platform keyword overrides for `kdp` and `d2d`. Each value is a list or a pool. |
+| `categories` | A list of category names, or a pool `{ "must": [...], "option": [...] }`: `must` names always come first in their order; `option` names fill the remaining slots in a stable per-book order. Each store takes the names it has paths or codes for (KDP up to three per form, D2D up to five). |
 | `series` | `{ "title", "number" }`. |
-| `readingAge` | `{ "min", "max" }`. D2D's create form needs this. `min: 9` maps to the `9-12` age range. `min: 13` and up maps to `13 and Up`. |
+| `readingAge` | `{ "min", "max" }`. KDP Details take a minimum from 0 (Baby) to 15 and a maximum from 7 to 17; 18+ is no longer offered. Print editions get the range only when both ends are set. D2D's create form takes one band: with both ends, the band closest to the midpoint wins (`9-12` and `8-17` both map to `9-12`); a minimum alone picks the first band that reaches it. KDP's Children's categories use 0-2, 3-5, 6-8 and 9-12; Teen & Young Adult uses 13-17. |
 | `publisher` | Publisher or imprint. |
+| `expandedDistribution` | Boolean for KDP Expanded Distribution. Default: `true` for paperbacks, `false` for eBooks, hardcovers and other stores. The driver ticks the pricing header box, which enrolls every marketplace box below it. KDP only shows the box on the paperback pricing page. |
+| `kdp` | Answers for the KDP form questions: `accessibility.images`, `aiContent`, `drm`, `adultContent`, `publicDomain`, `lowContent`, `largePrint`, `kdpSelect`, `royaltyRate`. See [KDP form options](#kdp-form-options). |
 | `isbn` | `{ "paperback", "hardcover", "ebook" }`. |
 | `print` | `trimSize`, `bleed`, `paper`, `paperKdp`, `paperHardcover`, `coverFinish`. |
+| `editions` | Per-edition overrides keyed by edition (`ebook`, `paperback`, `hardcover`). Any store field works (`description`, `descriptionBlurb`, `print`, `keywords`, `categories`, `series`, `isbn`, `readingAge`, `prices`, `price`, `releaseDate`, `title`, `subtitle`, `expandedDistribution`). A `kdp` or `d2d` block inside an edition applies only to that store. |
 | `prices` | Per platform: `kdp` and `d2d` each map `ebook`, `paperback`, `hardcover` to a number. Missing values fall back to listing suggested prices. D2D ignores `hardcover`. |
 | `locale` | `label`, `kdp`, `marketplace`, `currency` override. |
 | `categoryPaths` | Per-platform category overrides, merged over the project tables. |
 | `storeText` | Free-form store strings for a theme or plugin. |
+
+Per-edition overrides keep one shared config for all versions of a book:
+
+```json
+"editions": {
+    "paperback": { "kdp": { "print": { "paper": "Groundwood" } } },
+    "hardcover": {
+        "print": { "paper": "White" },
+        "description": "<p>Description for the hardcover only.</p>"
+    }
+}
+```
+
+- An edition block can set any store field used by `bookpipe fill`. A `kdp` or `d2d` block inside the edition applies only to that store.
+- A `description` override can be plain HTML or a template/file object, like the shared `description`.
+- `prices` can be a table or one number for the edition; `price` is a shortcut for one number.
+- Paper order: an explicit `print.paper` in the edition (or its platform block) wins. Otherwise KDP paperback uses `print.paperKdp`, KDP hardcover uses `print.paperHardcover`, and other cases use `print.paper`.
+- KDP hardcover has no Groundwood paper. If `paper` is Groundwood for hardcover, the KDP flow uses white.
+- The values show in the dry-run summary (`paper` and other fields) and apply to both KDP and D2D fills.
+- `expandedDistribution` defaults to `true` for KDP paperbacks and `false` for KDP hardcovers and eBooks. Set it in the store or in an edition block (or its `kdp` block) to change that. The KDP pricing page only shows the box on paperbacks; hardcover and eBook pricing pages have none.
+
+### Category pool
+
+`categories` takes a fixed list or a `must`/`option` pool:
+
+```json
+"categories": {
+    "must": ["Computers & Digital Media"],
+    "option": ["Humorous Stories", "Fantasy & Magic", "Science Fiction", "Ages 9-12"]
+}
+```
+
+- `must` names always come first, in their listed order. They have the highest priority.
+- `option` names fill the remaining slots in a stable order made from a hash of the book id, the language and the name. A rebuild picks the same names for the same book; different books pick different options.
+- KDP takes up to three mapped paths per form; the eBook and print category trees are separate. D2D takes up to five mapped BISAC codes. A name without a path or code for that store is skipped, and the next name takes the slot.
+- A per-edition `categories` override can use the pool form too.
+- A plain list keeps its fixed order, as before.
+
+### Keyword pool
+
+`keywords` and each `keywordsByPlatform.<platform>` value take a fixed list or a `must`/`option` pool, with the same resolver as categories:
+
+```json
+"keywords": {
+    "must": ["video game books for kids 9-12"],
+    "option": ["trapped in a video game book", "game design for kids", "funny middle grade fantasy"]
+}
+```
+
+- `must` terms always come first, in their listed order. `option` terms follow in a stable per-book order made from a hash of the book id, the language, `keywords` and the term. A rebuild picks the same terms for the same book; different books pick different options.
+- KDP takes the first seven terms (it has seven keyword fields). D2D gets the full ordered list as its prioritized search terms.
+- `keywordsByPlatform.kdp` and `keywordsByPlatform.d2d` resolve their own pools, each with its own stable order.
+- A per-edition `keywords` override can use the pool form too.
+- A plain list keeps its fixed order. Names are compared without case, and duplicates are dropped.
+
+### KDP form options
+
+`store.kdp` sets the answers the KDP driver gives on the KDP forms. Every key is optional, and its default matches the flow before this block existed. Other stores ignore the block.
+
+```json
+"kdp": {
+    "accessibility": { "images": "all" },
+    "aiContent": false,
+    "drm": false,
+    "adultContent": false,
+    "publicDomain": false,
+    "lowContent": false,
+    "largePrint": false,
+    "kdpSelect": false,
+    "royaltyRate": 70
+}
+```
+
+| Key | Default | KDP control |
+| --- | --- | --- |
+| `accessibility.images` | not set (KDP keeps "I don't know") | eBook Content > Accessibility Features > "Are your images accessible?": `unknown` (I don't know), `none` (no informative images have alternative text or extended description), `some` (some do), `all` (all informative images include alternative text and/or extended description). KDP shows the answer on the product page. |
+| `aiContent` | `false` (No) | eBook and print Content > AI-Generated Content. `false` answers No. An object answers Yes and sets the three follow-up selectors; omitted types use `none`. `texts` and `translations`: `none`, `some-minimal`, `some-extensive`, `entire-minimal`, `entire-extensive`. `images`: `none`, `few-minimal`, `few-extensive`, `many-minimal`, `many-extensive`. |
+| `drm` | `false` | eBook Content > Digital Rights Management. `false` picks "No, do not apply DRM" and ticks the download-consent box; `true` applies DRM. |
+| `adultContent` | `false` | Details > sexually explicit images or title: Yes or No. |
+| `publicDomain` | `false` | Details > publishing rights: own copyright (`false`) or public domain work (`true`). |
+| `lowContent` | `false` | Print Details > low-content book (journals, notebooks, planners). |
+| `largePrint` | `false` | Print Details > large-print book (16-point text or larger). |
+| `kdpSelect` | `false` | eBook Pricing > Enroll my book in KDP Select. Off unticks an old enrollment; KDP disables the box for some drafts. |
+| `royaltyRate` | `70` | eBook Pricing > royalty rate: `70` or `35` (percent). |
+
+- The answers apply to the whole listing entry on KDP, eBook and print together; they are not per-edition.
+- Print territories stay worldwide and print editions get one list price per edition.
 
 ## Project file
 
@@ -383,8 +474,8 @@ When you add or move `bookpipe.project.json` to a higher folder, move the old `.
 - `plugins`: folders added to `sys.path` for adapter and theme modules.
 - `adapters` and `themes`: registry. A theme may also read `theme.json` beside its module with `pdf`, `epub` and `cover` default blocks.
 - `stores.locales`: add any language code with `label`, `kdp`, `marketplace` and `currency`. A book can override it in `store.locale`.
-- `stores.categoryPaths.kdp.<ebook\|print>.<lang>`: category name in lower case to a path list. KDP uses up to three matching paths. An empty table for a language means "no list yet" and leaves categories empty.
-- `stores.categoryPaths.d2d.<lang>`: category name in lower case to `{ "code": "BISACCODE", "path": "FICTION / ..." }`. D2D uses up to five unique codes.
+- `stores.categoryPaths.kdp.<ebook\|print>.<lang>`: category name in lower case to a path list. KDP uses up to three matching paths; names that do not match are skipped. An empty table for a language means "no list yet" and leaves categories empty.
+- `stores.categoryPaths.d2d.<lang>`: category name in lower case to `{ "code": "BISACCODE", "path": "FICTION / ..." }`. D2D uses up to five unique codes; names without a code are skipped.
 - `stores.d2d.oldSearchTerms`: terms an older draft may have. Fill removes them before adding the configured keywords.
 
 ## Generated files and state
@@ -392,6 +483,6 @@ When you add or move `bookpipe.project.json` to a higher folder, move the old `.
 - `<outputDir>/<id>/manifest.json`: output files, page counts, sizes, hashes, geometry and stage fingerprints.
 - `<outputDir>/<id>/publish.json`: generated listing with planned `release_date` (global) and `release_dates` (per platform), plus per-platform `release_date` in fill entries. A mismatch with the config stops `fill`. A changed listed file stops `build`.
 - `<outputDir>/.publish-state.json`: sorted `book:lang:d2d:edition` keys at the D2D review page.
-- `<outputDir>/.kdp-state.json`: `book:lang` to `{ "ebook", "paperback", "hardcover" }` KDP ids. Old per-format keys keep their ebook id on first load.
+- `<outputDir>/.kdp-state.json`: `book:lang` to `{ "ebook", "paperback", "hardcover" }` KDP ids. Old per-format keys keep their ebook id on first load. `--adopt` stores the taken-over draft ids here.
 
 Store cookies live in the shared browser profile at the project root (`.publish-profile/` by default). Never put cookies or profiles in configs or Git. Ignore `.publish-profile/` in `.gitignore`.

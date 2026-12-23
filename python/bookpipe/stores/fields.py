@@ -6,7 +6,9 @@ import copy
 from pathlib import Path
 
 from .. import release
+from ..config.defaults import deep_merge
 from ..errors import StoreError
+from ..listing import generate as listing_generate
 from .locales import locale_for
 
 ALLOWED_EDITIONS = {
@@ -66,24 +68,208 @@ def platform_prices(loaded, lang: str, platform: str, listing_prices: dict | Non
     return prices
 
 
-def entry_for_platform(loaded, lang: str, platform: str, listing: dict, entry: dict) -> dict:
-    """A copy of the listing entry with this platform's prices."""
+PRINT_FIELD_MAP = {
+    "trimSize": "trim_size",
+    "trim_size": "trim_size",
+    "bleed": "bleed",
+    "paper": "paper",
+    "paperKdp": "paper_kdp",
+    "paper_kdp": "paper_kdp",
+    "paperHardcover": "paper_hardcover",
+    "paper_hardcover": "paper_hardcover",
+    "coverFinish": "cover_finish",
+    "cover_finish": "cover_finish",
+}
+
+
+def edition_overrides(loaded, lang: str, platform: str, edition: str) -> dict:
+    """Per-edition store settings from `languages.<lang>.store.editions`.
+
+    An edition block can hold any store field (description, print, keywords,
+    prices and so on). A platform block inside the edition applies only to
+    that store, so one paperback can use Groundwood on KDP and Cream on D2D:
+
+        "editions": {
+            "paperback": {"kdp": {"print": {"paper": "Groundwood"}}},
+            "hardcover": {"print": {"paper": "White"}}
+        }
+    """
+    store = store_for(loaded, lang)
+    editions = store.get("editions")
+    if not isinstance(editions, dict):
+        return {}
+    raw = editions.get(edition)
+    if not isinstance(raw, dict):
+        return {}
+    base = {
+        key: value
+        for key, value in raw.items()
+        if not (key in ("kdp", "d2d") and isinstance(value, dict))
+    }
+    merged = copy.deepcopy(base)
+    platform_block = raw.get(platform)
+    if isinstance(platform_block, dict):
+        merged = deep_merge(merged, platform_block)
+    return merged
+
+
+def expanded_distribution(loaded, lang: str, platform: str, edition: str) -> bool:
+    """Whether this edition should enroll in KDP Expanded Distribution.
+
+    KDP offers Expanded Distribution on its print pricing page; the header
+    box ticks every marketplace below it. Default: on for KDP paperbacks, off
+    for eBooks, hardcovers and other stores. Override it with
+    `store.expandedDistribution` or an edition block such as
+    `editions.paperback.kdp.expandedDistribution: false`.
+    """
+    if platform != "kdp":
+        return False
+    store = store_for(loaded, lang)
+    overrides = edition_overrides(loaded, lang, platform, edition)
+    value = None
+    for source in (store, overrides):
+        for key in ("expandedDistribution", "expanded_distribution"):
+            if isinstance(source.get(key), bool):
+                value = source[key]
+    if value is None:
+        value = edition == "paperback"
+    return bool(value)
+
+
+def _description_tokens(loaded, lang: str, entry: dict, overrides: dict) -> dict:
+    store = store_for(loaded, lang)
+    series = entry.get("series") or {}
+    number = series.get("number")
+    number_value = "" if number in (None, "") else number
+    blurb = (
+        overrides.get("descriptionBlurb")
+        or store.get("descriptionBlurb")
+        or entry.get("description")
+        or ""
+    )
+    return {
+        "title": entry.get("title") or "",
+        "subtitle": entry.get("subtitle") or "",
+        "author": entry.get("author") or "",
+        "series": series.get("title") or "",
+        "seriesNumber": number_value,
+        "number": number_value,
+        "blurb": blurb,
+        "descriptionBlurb": blurb,
+        "shortBlurb": store.get("descriptionBlurb") or "",
+        "publisher": entry.get("publisher") or "",
+        "language": lang,
+    }
+
+
+def apply_edition_overrides(
+    loaded, lang: str, platform: str, edition: str, entry: dict
+) -> dict:
+    """Merge per-edition store settings into a copy of the platform entry."""
+    result = copy.deepcopy(entry)
+    overrides = edition_overrides(loaded, lang, platform, edition)
+    for key in ("title", "subtitle", "author", "publisher", "language"):
+        if isinstance(overrides.get(key), str):
+            result[key] = overrides[key]
+    if isinstance(overrides.get("keywords"), (list, dict)):
+        result["keywords"] = listing_generate.resolve_keywords(
+            overrides["keywords"], str(loaded.data.get("id") or ""), lang
+        )
+    if isinstance(overrides.get("categories"), (list, dict)):
+        result["categories"] = listing_generate.resolve_categories(
+            overrides["categories"], str(loaded.data.get("id") or ""), lang
+        )
+    for key in ("series", "isbn", "reading_age"):
+        if isinstance(overrides.get(key), dict):
+            result[key] = {**(result.get(key) or {}), **overrides[key]}
+    if isinstance(overrides.get("readingAge"), dict):
+        result["reading_age"] = dict(overrides["readingAge"])
+    if "description" in overrides:
+        tokens = _description_tokens(loaded, lang, result, overrides)
+        result["description"] = listing_generate.resolve_text(
+            loaded, lang, overrides["description"], tokens
+        )
+    prices = overrides.get("prices")
+    if isinstance(prices, dict):
+        result["prices"] = {**(result.get("prices") or {}), **prices}
+    elif isinstance(prices, (int, float)) and not isinstance(prices, bool):
+        result["prices"] = {**(result.get("prices") or {}), edition: round(float(prices), 2)}
+    price = overrides.get("price")
+    if isinstance(price, (int, float)) and not isinstance(price, bool):
+        result["prices"] = {**(result.get("prices") or {}), edition: round(float(price), 2)}
+    date = overrides.get("releaseDate", overrides.get("release_date"))
+    if isinstance(date, str) and date:
+        result["release_date"] = date
+
+    print_override = overrides.get("print")
+    print_options = dict(result.get("print") or {})
+    explicit_paper = False
+    if isinstance(print_override, dict):
+        for key, value in print_override.items():
+            if key == "paper":
+                explicit_paper = True
+            print_options[PRINT_FIELD_MAP.get(key, key)] = value
+    if not explicit_paper and platform == "kdp":
+        if edition == "paperback":
+            print_options["paper"] = print_options.get("paper_kdp") or print_options.get("paper") or ""
+        elif edition == "hardcover":
+            print_options["paper"] = print_options.get("paper_hardcover") or print_options.get("paper") or "White"
+    result["print"] = print_options
+    return result
+
+
+def kdp_options(loaded, lang: str) -> dict:
+    """KDP form answers from `store.kdp`.
+
+    `store.kdp` holds the answers the KDP driver gives on the eBook and print
+    forms: accessibility, AI content, DRM, adult content, public domain,
+    low-content and large-print flags, KDP Select and the royalty rate. The
+    answers apply to the whole KDP listing entry, not to one edition.
+    """
+    value = store_for(loaded, lang).get("kdp")
+    return copy.deepcopy(value) if isinstance(value, dict) else {}
+
+
+def entry_for_platform(
+    loaded, lang: str, platform: str, listing: dict, entry: dict, edition: str | None = None
+) -> dict:
+    """A copy of the listing entry with this platform's prices and edition overrides."""
     result = copy.deepcopy(entry)
     result["prices"] = platform_prices(loaded, lang, platform, entry.get("prices") or {})
     result["release_date"] = release.release_date(loaded, platform)
     per_platform = (entry.get("keywords_by_platform") or {}).get(platform)
     if isinstance(per_platform, list) and per_platform:
         result["keywords"] = list(per_platform)
+    if edition:
+        result = apply_edition_overrides(loaded, lang, platform, edition, result)
+        result["expanded_distribution"] = expanded_distribution(loaded, lang, platform, edition)
+    if platform == "kdp":
+        result["kdp_options"] = kdp_options(loaded, lang)
     return result
 
 
 def reading_age_label(age) -> str:
-    """Map readingAge {min, max} to Draft2Digital's age-range options."""
+    """Map readingAge {min, max} to Draft2Digital's age-range options.
+
+    With both ends set, the band closest to the midpoint wins, so a wide range
+    such as 8-17 still maps to the main 9-12 audience. With only a minimum,
+    the first band that reaches it wins.
+    """
     if not isinstance(age, dict):
         return ""
+    bands = ((1, "0-2"), (4, "3-5"), (7, "6-8"), (10.5, "9-12"), (15, "13 and Up"))
     try:
         low = int(age.get("min"))
     except (TypeError, ValueError):
+        low = None
+    try:
+        high = int(age.get("max"))
+    except (TypeError, ValueError):
+        high = None
+    if low is not None and high is not None and high >= low:
+        middle = (low + high) / 2
+        return min(bands, key=lambda band: abs(band[0] - middle))[1]
+    if low is None:
         return ""
     for upper, label in ((2, "0-2"), (5, "3-5"), (8, "6-8"), (12, "9-12")):
         if low <= upper:
@@ -119,6 +305,7 @@ def field_values(loaded, lang: str, entry: dict, platform: str, edition: str) ->
         "paper": print_options.get("paper") or "",
         "cover_finish": print_options.get("cover_finish") or "",
         "release_date": entry.get("release_date") or release.release_date(loaded, platform),
+        "expanded_distribution": "yes" if entry.get("expanded_distribution") else "",
     }
     if edition == "ebook":
         drop = ("price_paperback", "price_hardcover", "isbn_paperback", "isbn_hardcover")

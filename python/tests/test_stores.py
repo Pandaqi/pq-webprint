@@ -14,6 +14,7 @@ from bookpipe import artifacts
 from bookpipe.cover import spec as cover_spec
 from bookpipe.config.loader import load_config
 from bookpipe.errors import StoreError
+from bookpipe.listing import generate as listing_generate
 from bookpipe.stores import categories, d2d, fields, fill as fill_mod, guards, kdp, locales, state, web
 
 
@@ -219,15 +220,125 @@ class StoreFieldTests(unittest.TestCase):
         self.assertEqual(fr["language"], "French (Canada)")
         self.assertEqual(fr["price_ebook"], "5.5")
 
+    def test_expanded_distribution_defaults_and_overrides(self):
+        def flag(edition, platform="kdp"):
+            entry = fields.entry_for_platform(
+                self.loaded, "en", platform, {}, _entry("en"), edition=edition
+            )
+            return entry["expanded_distribution"]
+
+        self.assertTrue(flag("paperback"))
+        self.assertFalse(flag("hardcover"))
+        self.assertFalse(flag("ebook"))
+        self.assertFalse(flag("paperback", "d2d"))
+        store = self.loaded.data["languages"]["en"]["store"]
+        store["expandedDistribution"] = False
+        self.assertFalse(flag("paperback"))
+        store["expandedDistribution"] = True
+        self.assertTrue(flag("hardcover"))
+        store.pop("expandedDistribution")
+        store["editions"] = {
+            "paperback": {"kdp": {"expandedDistribution": False}},
+            "hardcover": {"expandedDistribution": False},
+        }
+        self.assertFalse(flag("paperback"))
+        self.assertFalse(flag("hardcover"))
+        entry = fields.entry_for_platform(
+            self.loaded, "en", "kdp", {}, _entry("en"), edition="ebook"
+        )
+        values = fields.field_values(self.loaded, "en", entry, "kdp", "ebook")
+        self.assertEqual(values["expanded_distribution"], "")
+
     def test_reading_age_maps_to_d2d_age_range(self):
         self.assertEqual(fields.reading_age_label({"min": 9, "max": 12}), "9-12")
         self.assertEqual(fields.reading_age_label({"min": 9}), "9-12")
         self.assertEqual(fields.reading_age_label({"min": 13}), "13 and Up")
         self.assertEqual(fields.reading_age_label({}), "")
+        self.assertEqual(fields.reading_age_label({"min": 8, "max": 17}), "9-12")
+        self.assertEqual(fields.reading_age_label({"min": 7, "max": 17}), "9-12")
+        self.assertEqual(fields.reading_age_label({"min": 3, "max": 5}), "3-5")
+        self.assertEqual(fields.reading_age_label({"min": 13, "max": 17}), "13 and Up")
+        self.assertEqual(fields.reading_age_label({"min": 12, "max": 15}), "13 and Up")
         entry = _entry("en")
         entry["reading_age"] = {"min": 9, "max": 12}
         values = fields.field_values(self.loaded, "en", entry, "d2d", "ebook")
         self.assertEqual(values["reading_age"], "9-12")
+
+    def test_kdp_options_from_store(self):
+        store = self.loaded.data["languages"]["en"]["store"]
+        store["kdp"] = {
+            "accessibility": {"images": "all"},
+            "drm": False,
+            "royaltyRate": 70,
+        }
+        store["editions"] = {"ebook": {"kdp": {"drm": True}}}
+        ebook = fields.entry_for_platform(
+            self.loaded, "en", "kdp", {}, _entry("en"), edition="ebook"
+        )
+        self.assertEqual(ebook["kdp_options"], store["kdp"])
+        paperback = fields.entry_for_platform(
+            self.loaded, "en", "kdp", {}, _entry("en"), edition="paperback"
+        )
+        self.assertEqual(paperback["kdp_options"], store["kdp"])
+        self.assertIsNot(paperback["kdp_options"], ebook["kdp_options"])
+        d2d = fields.entry_for_platform(
+            self.loaded, "en", "d2d", {}, _entry("en"), edition="ebook"
+        )
+        self.assertNotIn("kdp_options", d2d)
+
+    def test_kdp_ai_levels_and_accessibility_mapping(self):
+        self.assertEqual(kdp.ai_content_levels(False), {})
+        levels = kdp.ai_content_levels({"texts": "entire-extensive", "translations": "some-minimal"})
+        self.assertEqual(levels["texts"][0], "ENTIRE_AND_EXTENSIVE")
+        self.assertEqual(levels["images"][0], "NONE")
+        self.assertEqual(
+            levels["translations"],
+            ("PARTIAL_AND_MINIMAL", "Some sections, with minimal or no editing"),
+        )
+        self.assertEqual(kdp.ai_content_levels({"images": "few-minimal"})["images"][0], "FEW_AND_MINIMAL")
+        with self.assertRaises(StoreError):
+            kdp.ai_content_levels({"texts": "all"})
+        self.assertEqual(kdp.ACCESSIBILITY_IMAGES["all"], "readable")
+        self.assertEqual(kdp.ACCESSIBILITY_IMAGES["some"], "partially_readable")
+        entry = {"kdp_options": {"drm": True, "accessibility": {"images": "all"}}}
+        self.assertTrue(kdp.kdp_option(entry, "drm", False))
+        self.assertEqual(kdp.kdp_option(entry, "royaltyRate", 70), 70)
+        self.assertFalse(kdp.kdp_option({}, "drm", False))
+
+    def test_adopt_values(self):
+        self.assertEqual(
+            kdp.parse_adopt(["W7MY85SCN5G", "ebook=AQQW6TK1H9TYP", " paperback = P2 "]),
+            [("", "W7MY85SCN5G"), ("ebook", "AQQW6TK1H9TYP"), ("paperback", "P2")],
+        )
+        self.assertEqual(kdp.parse_adopt(None), [])
+        with self.assertRaises(StoreError):
+            kdp.parse_adopt(["d2d=ABC123"])
+        with self.assertRaises(StoreError):
+            kdp.parse_adopt(["ebook="])
+
+    def test_adopt_skips_ids_already_in_the_state_file(self):
+        class _State:
+            def __init__(self):
+                self.saved = {"paperback": "W7MY85SCN5G"}
+
+            def listing(self, bundle, lang):
+                return dict(self.saved)
+
+            def remember(self, bundle, lang, edition, title_id):
+                self.saved[edition] = title_id
+
+        state = _State()
+        # Ids already saved for this book and language need no bookshelf check,
+        # so no browser page is touched and the same command can run again.
+        self.assertEqual(kdp.adopt_drafts(None, state, "book", "en", ["W7MY85SCN5G"]), {})
+        self.assertEqual(
+            kdp.adopt_drafts(None, state, "book", "en", ["paperback=W7MY85SCN5G"]), {}
+        )
+        self.assertEqual(state.saved, {"paperback": "W7MY85SCN5G"})
+        out = io.StringIO()
+        with redirect_stdout(out):
+            kdp.adopt_drafts(None, state, "book", "en", ["W7MY85SCN5G"])
+        self.assertIn("paperback W7MY85SCN5G is already saved", out.getvalue())
 
     def test_selectors_are_scoped_to_the_platform(self):
         from bookpipe.stores import fill
@@ -337,6 +448,85 @@ class StoreFieldTests(unittest.TestCase):
             self.loaded, "de", None, ["fantasy"], "ebook"
         )
         self.assertEqual((has_tree, paths), (False, []))
+
+    def test_category_pool_must_and_option(self):
+        value = {
+            "must": ["Core", "Second", "core"],
+            "option": ["Opt A", "Opt B", "Opt C", "Opt D"],
+        }
+        first = listing_generate.resolve_categories(value, "book-one", "en")
+        self.assertEqual(first, listing_generate.resolve_categories(value, "book-one", "en"))
+        self.assertEqual(first[:2], ["Core", "Second"])
+        self.assertEqual(sorted(first[2:]), ["Opt A", "Opt B", "Opt C", "Opt D"])
+        orders = {
+            tuple(listing_generate.resolve_categories(value, f"book-{n}", "en")[2:])
+            for n in range(8)
+        }
+        self.assertGreater(len(orders), 1)
+        self.assertEqual(
+            listing_generate.resolve_categories(["A", "B"], "book-one", "en"), ["A", "B"]
+        )
+
+    def test_category_pool_fills_kdp_and_d2d_slots(self):
+        store = dict(fields.store_for(self.loaded, "en"))
+        store["categories"] = {
+            "must": ["Fantasy"],
+            "option": ["Unknown", "Travel", "Mythology", "Short stories"],
+        }
+        pool = listing_generate.resolve_categories(store["categories"], "test-book", "en")
+        has_tree, paths = categories.kdp_category_paths(self.loaded, "en", store, pool, "ebook")
+        self.assertTrue(has_tree)
+        self.assertEqual(len(paths), 3)
+        self.assertEqual(paths[0], ("Fiction", "Fantasy", "Epic"))
+        wanted = categories.d2d_bisac(
+            self.loaded, "en", store,
+            ["Unknown", "Fantasy", "Short stories", "Mythology", "Travel", "Sagas",
+             "Action & adventure", "Romance"],
+        )
+        self.assertEqual(len(wanted), 5)
+        self.assertEqual(wanted[0]["code"], "FIC009000")
+        self.loaded.data["languages"]["en"]["store"]["editions"] = {
+            "ebook": {"categories": {"must": ["Travel"], "option": ["Fantasy", "Short stories"]}}
+        }
+        entry = fields.entry_for_platform(self.loaded, "en", "kdp", {}, _entry("en"), edition="ebook")
+        self.assertEqual(entry["categories"][0], "Travel")
+        self.assertEqual(sorted(entry["categories"][1:]), ["Fantasy", "Short stories"])
+
+    def test_keyword_pool_must_and_option(self):
+        value = {
+            "must": ["Core", "Second", "core"],
+            "option": ["Opt A", "Opt B", "Opt C", "Opt D"],
+        }
+        first = listing_generate.resolve_keywords(value, "book-one", "en")
+        self.assertEqual(first, listing_generate.resolve_keywords(value, "book-one", "en"))
+        self.assertEqual(first[:2], ["Core", "Second"])
+        self.assertEqual(sorted(first[2:]), ["Opt A", "Opt B", "Opt C", "Opt D"])
+        orders = {
+            tuple(listing_generate.resolve_keywords(value, f"book-{n}", "en")[2:])
+            for n in range(8)
+        }
+        self.assertGreater(len(orders), 1)
+        self.assertEqual(
+            listing_generate.resolve_keywords(["A", "B"], "book-one", "en"), ["A", "B"]
+        )
+        kdp_order = listing_generate.resolve_keywords(value, "book-one", "en", "kdp")
+        d2d_order = listing_generate.resolve_keywords(value, "book-one", "en", "d2d")
+        self.assertEqual(kdp_order[:2], ["Core", "Second"])
+        self.assertEqual(sorted(kdp_order), sorted(d2d_order))
+
+    def test_keyword_pool_edition_override(self):
+        self.loaded.data["languages"]["en"]["store"]["editions"] = {
+            "ebook": {"keywords": {"must": ["Must"], "option": ["A", "B"]}}
+        }
+        entry = fields.entry_for_platform(
+            self.loaded, "en", "kdp", {}, _entry("en"), edition="ebook"
+        )
+        self.assertEqual(entry["keywords"][0], "Must")
+        self.assertEqual(sorted(entry["keywords"][1:]), ["A", "B"])
+        paperback = fields.entry_for_platform(
+            self.loaded, "en", "kdp", {}, _entry("en"), edition="paperback"
+        )
+        self.assertEqual(paperback["keywords"], ["one", "two"])
 
     def test_d2d_bisac_limits_and_override(self):
         store = fields.store_for(self.loaded, "en")

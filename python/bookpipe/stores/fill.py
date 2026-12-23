@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import artifacts
-from ..errors import LoginRequired, StoreError
+from ..errors import LoginRequired, StoreError, WeeklyLimit
 from ..listing.generate import build_listing, compare_listings, listing_drift_message
 from ..plugins import load_adapter
 from . import browser, d2d, fields, guards, kdp, login, state as state_mod, web
@@ -38,6 +38,7 @@ class FillOptions:
     max_pages: int = 12
     list_tabs: bool = False
     create_series: bool = False
+    adopt: list[str] | None = None
 
     @classmethod
     def from_args(cls, args) -> "FillOptions":
@@ -237,7 +238,9 @@ def build_jobs(loaded, options: FillOptions, listing: dict, bundle_dir: Path) ->
         store = fields.store_for(loaded, lang)
         for platform in platforms:
             for edition in edition_sets[platform]:
-                entry = fields.entry_for_platform(loaded, lang, platform, listing, listing_entry)
+                entry = fields.entry_for_platform(
+                    loaded, lang, platform, listing, listing_entry, edition=edition
+                )
                 values = fields.field_values(loaded, lang, entry, platform, edition)
                 if options.no_series:
                     values.pop("series_title", None)
@@ -408,6 +411,9 @@ def _run_kdp_job(
     login.save(context)
     page.set_default_timeout(8000)
     page.bring_to_front()
+    if options.adopt and not kdp_state.adopted:
+        kdp.adopt_drafts(page, kdp_state, job.book_id, job.lang, options.adopt)
+        kdp_state.adopted = True
     allow_new = bool((((loaded.data.get("publish") or {}).get("kdp") or {}).get("allowCreateNew")))
     result = kdp.run_edition(
         page, job.entry, job.lang, job.edition, job.book_id, job.bundle_dir,
@@ -423,8 +429,14 @@ def _run_kdp_job(
 def fill_book(loaded, args) -> int:
     """Fill the configured store editions for one book up to the final page."""
     options = FillOptions.from_args(args)
+    adopt = kdp.parse_adopt(options.adopt)
     _listing, bundle_dir, jobs = plan_jobs(loaded, options)
     pending = _pending_jobs(loaded, jobs, options)
+    kdp_pending = [job for job in pending if job.platform == "kdp"]
+    if adopt and pending and not kdp_pending:
+        raise StoreError("--adopt takes over a KDP draft; add --platform kdp")
+    if adopt and len({job.lang for job in kdp_pending}) > 1:
+        raise StoreError("--adopt works for one language at a time; add --lang <code>")
 
     if options.dry_run:
         if not pending:
@@ -492,6 +504,10 @@ def fill_book(loaded, args) -> int:
                     login.save(context)
                     print("Login saved. Continuing the run.")
                     continue
+                except WeeklyLimit as error:
+                    print(f"\nSTOP: {error}")
+                    result = None
+                    break
                 except StoreError as error:
                     print(f"\nSTOP: this edition failed: {error}")
                     print("Fix the page, then run the same command again. Finished editions are skipped.")
