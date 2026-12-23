@@ -680,16 +680,38 @@ def _small_caps_option(layer: dict) -> float | None:
     return None
 
 
-def _split_text_lines(text: str, split_words: bool, size: float, line_height: float, line_height_low: float) -> list[tuple[str, float]]:
+DEFAULT_SMALL_WORDS = ("a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with")
+
+
+def _small_words_option(layer: dict) -> tuple[frozenset[str], float]:
+    raw = _pick(layer, ["smallWords", "small_words"])
+    if raw is True:
+        return frozenset(DEFAULT_SMALL_WORDS), 0.6
+    record = _record(raw)
+    if not record:
+        return frozenset(), 1.0
+    raw_words = _pick(record, ["words", "list"], fallback=DEFAULT_SMALL_WORDS)
+    words = frozenset(str(word).strip().lower() for word in raw_words if isinstance(word, str) and word.strip()) if isinstance(raw_words, (list, tuple)) else frozenset(DEFAULT_SMALL_WORDS)
+    scale = _num(_pick(record, ["scale"], fallback=0.6), 0.6)
+    if not words or scale <= 0 or scale >= 1:
+        return frozenset(), 1.0
+    return words, scale
+
+
+def _split_text_lines(text: str, split_words: bool, size: float, line_height: float, line_height_low: float,
+                      small_words: tuple[frozenset[str], float] | None = None) -> list[tuple[str, float, float]]:
+    words, small_scale = small_words if small_words else (frozenset(), 1.0)
     if split_words:
         output = []
         for word in re.split(r"\s+", text):
             if not word:
                 continue
             capital = word[0] != word[0].lower()
-            output.append((word, (line_height if capital else line_height_low) * size))
+            scale = small_scale if word.lower() in words else 1.0
+            height = line_height_low * size * scale if scale != 1.0 else (line_height if capital else line_height_low) * size
+            output.append((word, height, scale))
         return output
-    return [(line, line_height * size) for line in text.split("\n")]
+    return [(line, line_height * size, 1.0) for line in text.split("\n")]
 
 
 def _centered_cap_factor(line: str, small_caps_scale: float | None) -> float:
@@ -889,8 +911,9 @@ def _record_svg_box(state: State, layer: dict, frame: dict, text: str, px: float
     letter_spacing = _num(_pick(layer, ["letterSpacing", "letter_spacing"]), 0) * frame["scale"]
     x0, y0, x1, y1 = float("inf"), float("inf"), float("-inf"), float("-inf")
     cursor = 0.0
-    for index, (line_text, line_height_px) in enumerate(lines):
-        width = _metric_line_width(line_text, size, small_caps_scale, font.get("advances")) + letter_spacing * max(0, len(line_text) - 1)
+    for index, (line_text, line_height_px, line_scale) in enumerate(lines):
+        line_size = size * line_scale
+        width = _metric_line_width(line_text, line_size, small_caps_scale, font.get("advances")) + letter_spacing * max(0, len(line_text) - 1)
         if anchor == "start":
             line_x0, line_x1 = px, px + width
         elif anchor == "end":
@@ -899,14 +922,14 @@ def _record_svg_box(state: State, layer: dict, frame: dict, text: str, px: float
             line_x0, line_x1 = px - width / 2, px + width / 2
         if centered:
             cap_factor = _centered_cap_factor(line_text, small_caps_scale)
-            baseline = py + size * font["capRatio"] * cap_factor * 0.5
-            line_y0 = baseline - size * font["capRatio"] * cap_factor
-            descender = 0.0 if small_caps_scale is not None or not _has_descender(text) else 0.22 * size
+            baseline = py + line_size * font["capRatio"] * cap_factor * 0.5
+            line_y0 = baseline - line_size * font["capRatio"] * cap_factor
+            descender = 0.0 if small_caps_scale is not None or not _has_descender(text) else 0.22 * line_size
             line_y1 = baseline + descender
         else:
             line_y = top + cursor
             scale = max(1.0, small_caps_scale) if small_caps_scale is not None else 1.0
-            line_y0, line_y1 = line_y - 0.02 * size, line_y + size * scale
+            line_y0, line_y1 = line_y - 0.02 * line_size, line_y + line_size * scale
         x0, y0 = min(x0, line_x0), min(y0, line_y0)
         x1, y1 = max(x1, line_x1), max(y1, line_y1)
         cursor += line_height_px
@@ -984,15 +1007,15 @@ def _auto_size_spec(layer: dict) -> tuple[list[float], float]:
 
 def _fitted_svg_size(layer: dict, frame: dict, text: str, base_size: float, split_words: bool,
                      line_height: float, line_height_low: float, small_caps_scale: float | None,
-                     advances: list[float] | None) -> float:
+                     advances: list[float] | None, small_words: tuple[frozenset[str], float] | None = None) -> float:
     sizes, max_width = _auto_size_spec(layer)
     if not sizes:
         return base_size
     limit = _space_box(layer, frame)[2] * max_width
     for candidate in sizes:
         size = candidate * frame["scale"]
-        lines = _split_text_lines(text, split_words, size, line_height, line_height_low)
-        widest = max((_metric_line_width(line_text, size, small_caps_scale, advances) for line_text, _height in lines), default=0.0)
+        lines = _split_text_lines(text, split_words, size, line_height, line_height_low, small_words)
+        widest = max((_metric_line_width(line_text, size * line_scale, small_caps_scale, advances) for line_text, _height, line_scale in lines), default=0.0)
         if widest <= limit + 1e-6:
             return size
     return sizes[-1] * frame["scale"]
@@ -1008,25 +1031,28 @@ def _render_svg_text(state: State, layer: dict, frame: dict, text: str, prefix: 
     line_height_low = _num(_pick(layer, ["lineHeightLowercase", "line_height_lowercase"]), line_height)
     split_words = _bool_field(layer, ["splitWords", "split_words"])
     small_caps_scale = _small_caps_option(layer)
+    small_words = _small_words_option(layer)
     size = _fitted_svg_size(layer, frame, text, base_size, split_words, line_height, line_height_low,
-                            small_caps_scale, font.get("advances"))
+                            small_caps_scale, font.get("advances"), small_words)
     anchor = _svg_anchor(str(_pick(layer, ["align"], fallback="")), rx)
     transform = _rotation_transform(layer, frame)
-    lines = _split_text_lines(text, split_words, size, line_height, line_height_low)
-    total = sum(height for _, height in lines)
+    lines = _split_text_lines(text, split_words, size, line_height, line_height_low, small_words)
+    total = sum(height for _, height, _scale in lines)
     centered = len(lines) == 1 and 0.25 < ry < 0.75
     top = py if centered else py - ry * total
     _record_svg_box(state, layer, frame, text, px, py, size, font, lines, small_caps_scale, anchor, centered, top)
     colors, direction, gradient_height = _gradient_colors(layer)
     body = []
     cursor = 0.0
-    for index, (line_text, line_height_px) in enumerate(lines):
+    for index, (line_text, line_height_px, line_scale) in enumerate(lines):
+        line_size = size * line_scale
         inner = _small_caps_inner(line_text, small_caps_scale) if small_caps_scale is not None else _escape_xml(line_text)
         cap_factor = _centered_cap_factor(line_text, small_caps_scale) if centered else 1.0
-        y = py + size * font["capRatio"] * cap_factor * 0.5 if centered else top + cursor
+        y = py + line_size * font["capRatio"] * cap_factor * 0.5 if centered else top + cursor
         gradient_attr = f' fill="url(#{prefix}-grad-{index})"' if colors else ""
         baseline = "alphabetic" if centered else "text-before-edge"
-        body.append(f'<text x="{_round(px)}" y="{_round(y)}" text-anchor="{anchor}" dominant-baseline="{baseline}" xml:space="preserve"{gradient_attr}>{inner}</text>')
+        size_attr = f' font-size="{_round(line_size)}"' if line_scale != 1.0 else ""
+        body.append(f'<text x="{_round(px)}" y="{_round(y)}"{size_attr} text-anchor="{anchor}" dominant-baseline="{baseline}" xml:space="preserve"{gradient_attr}>{inner}</text>')
         if colors:
             span = gradient_height * frame["scale"] if gradient_height > 0 else line_height_px
             state.defs.append(build_gradient(f"{prefix}-grad-{index}", colors, direction,

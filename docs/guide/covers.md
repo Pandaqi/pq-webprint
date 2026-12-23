@@ -145,7 +145,8 @@ Text layers add:
 
 - `font`, `size`, `fill` or `fillGradient` with `colors` and `direction`, `gradientHeight`.
 - `stroke`, `strokeWidth`, `strokeAlign`, `glow`.
-- `lineHeight`, `lineHeightLowercase`, `splitWords`, `smallCaps`, `align`, `letterSpacing`.
+- `lineHeight`, `lineHeightLowercase`, `splitWords`, `smallCaps`, `smallWords`, `align`, `letterSpacing`.
+- `smallWords`: `{ "words": ["of", "the", ...], "scale": 0.6 }` renders those words smaller (whole line, font size and line height) when `splitWords` is on. Use it for short connecting words in display titles. `true` uses a default list at 0.6.
 - `wrap` for a paragraph box using `w` and `h`, `textTransform` and `autoSize`.
 
 Centered single-line text is optically centered on its anchor using the font cap height. That keeps horizontal and rotated spine text, badges and headings centered in both engines.
