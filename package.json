@@ -1,6 +1,6 @@
 {
   "name": "@pandaqi/pq-webprint",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Paginate HTML for print, write PDFs, mount a clean reader and export EPUB, in small tree-shakeable modules.",
   "type": "module",
   "license": "MIT",

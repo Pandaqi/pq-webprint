@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bookpipe"
-version = "0.2.0"
+version = "1.0.1"
 description = "Config-driven book pipeline: covers, PDF, EPUB, wraparounds, store listings and Draft2Digital/KDP form fill. Shared printconfig format with @pandaqi/pq-webprint."
 readme = "README.md"
 requires-python = ">=3.11"
