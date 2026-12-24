@@ -4,10 +4,12 @@ Turn HTML into fixed-size print pages with real page CSS. Pagination runs in the
 
 ```ts
 import { paginate, printPaged } from "@pandaqi/pq-webprint/paginate"
+import { pagedToPdf } from "@pandaqi/pq-webprint"
 ```
 
 - `paginate(options)` turns HTML into fixed-size `.webprint-page` elements. It returns the paged output and leaves it in the page.
 - `printPaged(options)` paginates, waits for assets, opens `window.print()` and cleans up after printing.
+- `pagedToPdf(job, options)` turns the paged output into a fixed-size PDF Blob. Use it when a platform print dialog ignores the `@page` size, such as on Android browsers.
 
 ## Quick start
 
@@ -61,6 +63,37 @@ job.destroy()
 ```
 
 `paginate` returns `{ root, pages, pageCount, width, height, stylesheet, destroy() }`. Width and height include bleed when a page uses bleed.
+
+### Save the paged output as a PDF
+
+```ts
+import { paginate } from "@pandaqi/pq-webprint/paginate"
+import { pagedToPdf } from "@pandaqi/pq-webprint"
+import { downloadBlob } from "@pandaqi/pq-webprint/pdf"
+
+const job = await paginate({
+    content: document.getElementById("rulebook"),
+    isolate: "print",
+})
+const blob = await pagedToPdf(job, {
+    metadata: { title: "Rulebook", author: "Author" },
+    onProgress: (page, total) => console.log(page, "/", total),
+})
+downloadBlob(blob, "Rulebook.pdf")
+```
+
+`pagedToPdf` renders each `.webprint-page` to a canvas at `scale` times its CSS size, then writes one JPEG image per page with `CanvasPdfBuilder`. The PDF page size is `width` and `height` converted from CSS pixels to points.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `scale` | `number` | `2` | Canvas pixels per CSS pixel, about 192 DPI. |
+| `quality` | `number` | `0.88` | JPEG quality. |
+| `metadata` | `PdfMetadata` | | PDF title, author and other metadata. |
+| `onProgress` | `(page, total) => void` | | Runs after each page is added. |
+
+- CSS `url()` assets and `<img>` sources are fetched and inlined as data URLs so they render inside the SVG page image.
+- Output is image-based: text is not selectable and files are larger than a vector PDF.
+- Iframes and other content that needs an external request are not included.
 
 ## Options
 

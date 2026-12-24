@@ -6,7 +6,7 @@ This page lists the public entry points and main exports. Each guide page has fu
 
 | Import | Main exports |
 | --- | --- |
-| `@pandaqi/pq-webprint` | All PDF and paginate exports |
+| `@pandaqi/pq-webprint` | All PDF and paginate exports, including `pagedToPdf` |
 | `@pandaqi/pq-webprint/paginate` | `paginate`, `printPaged`, `collectStyles`, `loadStyleSheets`, CSS and flow helpers |
 | `@pandaqi/pq-webprint/paginate/css` | CSS parser, media helpers, scoping helpers |
 | `@pandaqi/pq-webprint/pdf` | `PdfDocument`, `CanvasPdfBuilder`, fonts, encoders, compression, PDF features |
@@ -102,6 +102,17 @@ Accepts the same options plus:
 - `cleanupAfterPrint` (default `true`)
 - `onReady(job)` before printing
 - `onAfterPrint()` after cleanup
+
+### `pagedToPdf(job, options?)`
+
+Renders a `PagedDocument` from `paginate` to an image-based PDF and returns a `Blob`. Exported from the root entry and the global bundle.
+
+- `job`: the object returned by `paginate(options)`.
+- `scale` (default `2`) and `quality` (default `0.88`).
+- `metadata`: `PdfMetadata` for title, author and so on.
+- `onProgress(page, total)` runs after each page is added.
+
+CSS `url()` assets and `<img>` sources are inlined as data URLs first. Page size matches the paged page, converted from CSS pixels to points. Text is not selectable.
 
 ### Other exports
 

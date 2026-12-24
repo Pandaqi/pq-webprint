@@ -75,6 +75,11 @@ Ship one package with two independent lanes, a small shared core and shared mark
 - Shared paper and unit helpers cover bleed lengths. No PDF dependency is introduced.
 - Multi-column, footnotes and flex and grid are tested in the browser with the existing harness.
 
+### Paged PDF bridge
+
+- `src/paged-pdf.ts` sits at level 5 beside the root index and combines the two lanes. It takes a `PagedDocument` from the paginate lane and writes one image page per canvas through `CanvasPdfBuilder`.
+- Neither lane imports the other. The bridge only exposes `pagedToPdf` from the root and global bundles.
+
 ## Layer map
 
 | Level | Modules |
@@ -84,7 +89,7 @@ Ship one package with two independent lanes, a small shared core and shared mark
 | 2 | paginate `types`, `dom`, `split`, `base-css`, `assets` |
 | 3 | `src/paginate/flow/*` |
 | 4 | `src/paginate/{index,paginate,print}.ts`, `src/pdf/index.ts`, `src/reader/*`, `src/epub/*`, `src/config/*`, `src/svg/index.ts`, `src/svg/pdf.ts` |
-| 5 | `src/index.ts`, `src/global.ts`, `src/editor/*`, `src/config/cli.ts` |
+| 5 | `src/index.ts`, `src/global.ts`, `src/paged-pdf.ts`, `src/editor/*`, `src/config/cli.ts` |
 
 ## Consequences
 

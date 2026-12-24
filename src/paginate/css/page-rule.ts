@@ -372,10 +372,6 @@ export const buildPrintGeometryCss = (boxes: ResolvedPageBox[]): string =>
         const base = box.name ? `@page ${box.name}` : "@page";
         const extra = box.bleed * 2;
         const declarations = `size: ${fmt(box.width + extra)} ${fmt(box.height + extra)}; margin: 0;`;
-        // Page pseudo-classes from the author stylesheet have higher
-        // specificity than the base @page rule. Repeat the geometry for every
-        // pseudo-class so author margins or sizes cannot leak onto the real
-        // printed sheet.
         for(const pseudo of PAGE_PSEUDO_SELECTORS)
         {
             rules.push(`${base}${pseudo} { ${declarations} }`);
