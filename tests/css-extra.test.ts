@@ -157,7 +157,7 @@ describe("page rules edge cases", () =>
         expect(rules[1].selectors[0].pseudos).toEqual(["first"]);
     });
 
-    test("buildPrintGeometryCss emits one rule per distinct page name", () =>
+    test("buildPrintGeometryCss covers base and pseudo-class page rules per distinct page name", () =>
     {
         const rules = parsePageRules(`
             @page { size: 120px 200px; margin: 5px; }
@@ -168,9 +168,12 @@ describe("page rules edge cases", () =>
             resolvePageBox(rules, { name: null, pageNumber: 2, isBlank: false }),
             resolvePageBox(rules, { name: "wide", pageNumber: 1, isBlank: false }),
         ];
-        expect(buildPrintGeometryCss(boxes)).toBe(
-            "@page { size: 120px 200px; margin: 0; }\n@page wide { size: 400px 200px; margin: 0; }",
-        );
+        const pseudos = ["", " :first", " :left", " :right", " :blank"];
+        const expected = [
+            ...pseudos.map((pseudo) => `@page${pseudo} { size: 120px 200px; margin: 0; }`),
+            ...pseudos.map((pseudo) => `@page wide${pseudo} { size: 400px 200px; margin: 0; }`),
+        ].join("\n");
+        expect(buildPrintGeometryCss(boxes)).toBe(expected);
     });
 });
 

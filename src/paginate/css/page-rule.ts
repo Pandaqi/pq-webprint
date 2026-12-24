@@ -357,6 +357,8 @@ export const resolvePageBox = (rules: PageRule[], ctx: PageBoxContext): Resolved
     return { name: ctx.name, width: base.width, height: base.height, margins, bleed: bleedPx, marks: parseMarks(marks), marginBoxes, footnoteArea };
 };
 
+const PAGE_PSEUDO_SELECTORS = ["", " :first", " :left", " :right", " :blank"];
+
 export const buildPrintGeometryCss = (boxes: ResolvedPageBox[]): string =>
 {
     const fmt = (n: number): string => `${Math.round(n * 1000) / 1000}px`;
@@ -367,9 +369,17 @@ export const buildPrintGeometryCss = (boxes: ResolvedPageBox[]): string =>
         const key = box.name ?? "";
         if(emitted.has(key)) { continue; }
         emitted.add(key);
-        const selector = box.name ? `@page ${box.name}` : "@page";
+        const base = box.name ? `@page ${box.name}` : "@page";
         const extra = box.bleed * 2;
-        rules.push(`${selector} { size: ${fmt(box.width + extra)} ${fmt(box.height + extra)}; margin: 0; }`);
+        const declarations = `size: ${fmt(box.width + extra)} ${fmt(box.height + extra)}; margin: 0;`;
+        // Page pseudo-classes from the author stylesheet have higher
+        // specificity than the base @page rule. Repeat the geometry for every
+        // pseudo-class so author margins or sizes cannot leak onto the real
+        // printed sheet.
+        for(const pseudo of PAGE_PSEUDO_SELECTORS)
+        {
+            rules.push(`${base}${pseudo} { ${declarations} }`);
+        }
     }
     return rules.join("\n");
 };
